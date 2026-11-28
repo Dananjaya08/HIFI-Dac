@@ -1,0 +1,72 @@
+#include "i2s_audio.h"
+#include "driver/i2s_std.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+
+static const char *TAG = "i2s_audio";
+static i2s_chan_handle_t tx_handle = NULL;
+static uint32_t current_rate = 48000;
+
+esp_err_t i2s_audio_init(uint32_t sample_rate)
+{
+    current_rate = sample_rate;
+
+    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    chan_cfg.dma_desc_num = 8;
+    chan_cfg.dma_frame_num = 256;
+    chan_cfg.auto_clear = true;
+
+    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &tx_handle, NULL));
+
+    i2s_std_config_t std_cfg = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = I2S_GPIO_UNUSED,
+            .bclk = I2S_PIN_BCK,
+            .ws   = I2S_PIN_WS,
+            .dout = I2S_PIN_DO,
+            .din  = I2S_GPIO_UNUSED,
+            .invert_flags = {
+                .mclk_inv = false,
+                .bclk_inv = false,
+                .ws_inv   = false,
+            },
+        },
+    };
+
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_handle, &std_cfg));
+    ESP_ERROR_CHECK(i2s_channel_enable(tx_handle));
+
+    ESP_LOGI(TAG, "I2S initialized @ %lu Hz (32-bit stereo), BCK=%d WS=%d DO=%d",
+             (unsigned long)sample_rate, I2S_PIN_BCK, I2S_PIN_WS, I2S_PIN_DO);
+    return ESP_OK;
+}
+
+esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
+{
+    if (!tx_handle || sample_rate == current_rate) {
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "Switching I2S sample rate: %lu -> %lu Hz",
+             (unsigned long)current_rate, (unsigned long)sample_rate);
+
+    ESP_ERROR_CHECK(i2s_channel_disable(tx_handle));
+    i2s_std_clk_config_t clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate);
+    esp_err_t err = i2s_channel_reconfig_std_clock(tx_handle, &clk_cfg);
+    ESP_ERROR_CHECK(i2s_channel_enable(tx_handle));
+
+    if (err == ESP_OK) {
+        current_rate = sample_rate;
+    }
+    return err;
+}
+
+esp_err_t i2s_audio_write(const void *src, size_t size, size_t *bytes_written, uint32_t timeout_ms)
+{
+    if (!tx_handle) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return i2s_channel_write(tx_handle, src, size, bytes_written, pdMS_TO_TICKS(timeout_ms));
+}
