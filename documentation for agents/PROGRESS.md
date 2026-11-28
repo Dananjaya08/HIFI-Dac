@@ -15,7 +15,9 @@
 - Tes Android dengan profil UAC2 sementara 48 kHz menunjukkan host berulang kali memilih `alt=1`, lalu kembali ke `alt=0` setelah beberapa milidetik hingga sekitar 2 detik. Tidak ada perubahan clock dan `rx_packets`/`rx_delta` tetap nol. Pembatasan sample rate saja tidak menyelesaikan kegagalan start stream.
 - Log feedback mengikuti sample rate setelah interface dibuka kembali; hipotesis feedback stale bukan penjelasan yang cukup.
 - Firmware eksperimental explicit feedback Full-Speed 10.14/3-byte telah berhasil dibuild dan di-flash ke COM5; TinyUSB mengubah nilai internal 16.16 ke 10.14 dan descriptor feedback memakai ukuran 3 byte. Profil sample rate tetap dibatasi sementara ke 48 kHz.
-- Uji Android untuk firmware feedback 10.14 masih menunggu. Eksperimen ini dapat memengaruhi kompatibilitas Windows; uji Windows harus dilakukan terpisah.
+- Hasil Android dengan system mixer (non-exclusive) pada firmware feedback 10.14/3-byte: forced pause yang muncul pada mode exclusive tidak terlihat, tetapi audio tetap tidak terdengar. `rx_packets`/`rx_delta` tetap nol; log masih menunjukkan transisi `alt=1` ke `alt=0` berulang.
+- Perubahan feedback belum membuat paket audio diterima. Ini mempersempit masalah ke aliran isochronous OUT/negosiasi host, tetapi tanpa capture USB belum membuktikan apakah Android mengirim paket OUT ke endpoint `0x01`.
+- Profil 48 kHz dan feedback 10.14 saat ini adalah firmware tes sementara; setelah diagnosis, evaluasi kembali profil multi-rate dan kompatibilitas Windows.
 - Sebelum percobaan UAC1, host melaporkan streaming aktif tetapi `rx_packets=0`/`rx_delta=0`; tidak ada audio yang terdengar. Akar masalah audio belum terselesaikan.
 - Implementasi custom UAC1 pernah menyebabkan device tidak terdeteksi dan UI membeku. UAC1 tetap ditunda; jangan mengaktifkan kembali implementasi tersebut tanpa desain dan validasi terpisah.
 
