@@ -14,7 +14,8 @@
 - Orientasi OLED yang diuji pengguna adalah `A1/C8`; konfigurasi tersebut tetap digunakan.
 - Tes Android dengan profil UAC2 sementara 48 kHz menunjukkan host berulang kali memilih `alt=1`, lalu kembali ke `alt=0` setelah beberapa milidetik hingga sekitar 2 detik. Tidak ada perubahan clock dan `rx_packets`/`rx_delta` tetap nol. Pembatasan sample rate saja tidak menyelesaikan kegagalan start stream.
 - Log feedback mengikuti sample rate setelah interface dibuka kembali; hipotesis feedback stale bukan penjelasan yang cukup.
-- Langkah uji berikutnya: explicit feedback Full-Speed 10.14/3-byte (saat ini memakai jalur default 16.16/4-byte). Eksperimen ini dapat memengaruhi kompatibilitas Windows dan perlu diuji terpisah.
+- Firmware eksperimental explicit feedback Full-Speed 10.14/3-byte telah berhasil dibuild dan di-flash ke COM5; TinyUSB mengubah nilai internal 16.16 ke 10.14 dan descriptor feedback memakai ukuran 3 byte. Profil sample rate tetap dibatasi sementara ke 48 kHz.
+- Uji Android untuk firmware feedback 10.14 masih menunggu. Eksperimen ini dapat memengaruhi kompatibilitas Windows; uji Windows harus dilakukan terpisah.
 - Sebelum percobaan UAC1, host melaporkan streaming aktif tetapi `rx_packets=0`/`rx_delta=0`; tidak ada audio yang terdengar. Akar masalah audio belum terselesaikan.
 - Implementasi custom UAC1 pernah menyebabkan device tidak terdeteksi dan UI membeku. UAC1 tetap ditunda; jangan mengaktifkan kembali implementasi tersebut tanpa desain dan validasi terpisah.
 

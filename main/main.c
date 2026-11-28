@@ -234,6 +234,12 @@ void tud_audio_feedback_params_cb(uint8_t func_id, uint8_t alt_itf, audio_feedba
              alt_itf, (unsigned long)feedback_param->sample_freq);
 }
 
+bool tud_audio_feedback_format_correction_cb(uint8_t func_id)
+{
+    (void)func_id;
+    return tud_speed_get() == TUSB_SPEED_FULL;
+}
+
 //--------------------------------------------------------------------+
 // Core 0: TinyUSB Device Task + CDC Control Task
 //--------------------------------------------------------------------+

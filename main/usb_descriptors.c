@@ -57,7 +57,7 @@ uint8_t const desc_configuration[] = {
         EPNUM_AUDIO_OUT,
         CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX,
         EPNUM_AUDIO_FB,
-        4
+        3
     ),
 
     // CDC-ACM Control Interface (Desktop & Android App)
