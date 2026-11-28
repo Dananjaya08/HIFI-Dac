@@ -18,7 +18,7 @@
 static const char *TAG = "usb_dac";
 
 // Supported sample rates (UAC2)
-static const uint32_t sample_rates[] = {44100, 48000, 88200, 96000};
+static const uint32_t sample_rates[] = {48000};
 #define N_SAMPLE_RATES TU_ARRAY_SIZE(sample_rates)
 
 static volatile uint32_t current_sample_rate = 48000;
@@ -113,6 +113,18 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
         uint32_t new_rate = (uint32_t)((audio_control_cur_4_t const *)buf)->bCur;
         ESP_LOGI(TAG, "UAC2 clock SET_CUR: %lu -> %lu Hz",
                  (unsigned long)current_sample_rate, (unsigned long)new_rate);
+        bool supported = false;
+        for (uint8_t i = 0; i < N_SAMPLE_RATES; i++) {
+            if (new_rate == sample_rates[i]) {
+                supported = true;
+                break;
+            }
+        }
+        if (!supported) {
+            ESP_LOGW(TAG, "Rejecting unsupported sample rate: %lu Hz",
+                     (unsigned long)new_rate);
+            return false;
+        }
         if (new_rate != current_sample_rate) {
             current_sample_rate = new_rate;
             rate_changed = true;
