@@ -14,6 +14,10 @@
 - Setelah flash, belum ada log boot atau konfirmasi pengguna yang membuktikan OLED tidak freeze dan USB kembali terdeteksi. Status pemulihan hardware masih **belum terverifikasi**.
 - Orientasi OLED yang diuji pengguna adalah `A1/C8`; konfigurasi tersebut tetap digunakan.
 - Sebelum percobaan UAC1, host melaporkan streaming aktif tetapi `rx_packets=0`/`rx_delta=0`; tidak ada audio yang terdengar. Akar masalah audio belum terselesaikan.
+- Tes Android terbaru menunjukkan permintaan clock mengubah I2S antara 96 kHz dan 44.1 kHz berulang, sementara status yang tercetak `streaming=0` dan RX tetap nol. Ini menunjukkan negosiasi clock sedang dicoba, tetapi belum membuktikan interface audio masuk ke alternate setting streaming. Belum diketahui apakah alt setting sempat aktif di antara log status berkala.
+- Firmware diberi log diagnostik pada callback UAC2 `SET_CUR` clock dan pemilihan/penutupan interface audio; build berhasil dan telah di-flash ke COM5 pada 2026-11-28.
+- Tes Android terbaru membuktikan host memilih alternate setting `alt=1` sesaat, tetapi berulang kali menutupnya (`alt=0`) dan mencoba lagi. Clock juga bolak-balik 44.1/96 kHz; selama log yang dikirim, `rx_packets=0` dan `rx_delta=0` tetap. Jadi Android mencoba membuka stream, tetapi firmware belum melihat completion paket audio OUT; rate fallback bukan bukti data audio masuk.
+- Urutan beberapa percobaan adalah `alt=1` lalu `SET_CUR` sample rate. TinyUSB menginisialisasi parameter feedback saat alternate setting dibuka; karena itu parameter dapat memakai rate lama bila host mengubah clock sesudahnya. Firmware diagnostik sekarang mencatat rate saat feedback disiapkan untuk mengonfirmasi hipotesis ini; belum ada perubahan perilaku feedback.
 - Implementasi custom UAC1 pernah menyebabkan device tidak terdeteksi dan UI membeku. UAC1 tetap ditunda; jangan mengaktifkan kembali implementasi tersebut tanpa desain dan validasi terpisah.
 
 ### Aturan Pemulihan

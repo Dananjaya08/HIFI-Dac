@@ -111,6 +111,8 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
     if (request->bControlSelector == AUDIO_CS_CTRL_SAM_FREQ) {
         TU_VERIFY(request->wLength == sizeof(audio_control_cur_4_t));
         uint32_t new_rate = (uint32_t)((audio_control_cur_4_t const *)buf)->bCur;
+        ESP_LOGI(TAG, "UAC2 clock SET_CUR: %lu -> %lu Hz",
+                 (unsigned long)current_sample_rate, (unsigned long)new_rate);
         if (new_rate != current_sample_rate) {
             current_sample_rate = new_rate;
             rate_changed = true;
@@ -193,6 +195,7 @@ bool tud_audio_set_itf_close_ep_cb(uint8_t rhport, tusb_control_request_t const 
     uint8_t itf = tu_u16_low(tu_le16toh(request->wIndex));
     uint8_t alt = tu_u16_low(tu_le16toh(request->wValue));
     if (itf == ITF_NUM_AUDIO_STREAMING && alt == 0) {
+        ESP_LOGI(TAG, "UAC2 audio interface closing for alt=%u", alt);
         audio_streaming = false;
     }
     return true;
@@ -204,6 +207,7 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *request)
     uint8_t itf = tu_u16_low(tu_le16toh(request->wIndex));
     uint8_t alt = tu_u16_low(tu_le16toh(request->wValue));
     if (itf == ITF_NUM_AUDIO_STREAMING) {
+        ESP_LOGI(TAG, "UAC2 audio interface selected alt=%u", alt);
         audio_streaming = alt != 0;
     }
     return true;
@@ -212,9 +216,10 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *request)
 void tud_audio_feedback_params_cb(uint8_t func_id, uint8_t alt_itf, audio_feedback_params_t *feedback_param)
 {
     (void)func_id;
-    (void)alt_itf;
     feedback_param->method = AUDIO_FEEDBACK_METHOD_FIFO_COUNT;
     feedback_param->sample_freq = current_sample_rate;
+    ESP_LOGI(TAG, "UAC2 feedback setup: alt=%u sample_rate=%lu Hz",
+             alt_itf, (unsigned long)feedback_param->sample_freq);
 }
 
 //--------------------------------------------------------------------+
