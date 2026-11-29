@@ -36,20 +36,36 @@ static int16_t volume[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX + 1] = {0};
 
 static usb_phy_handle_t phy_hdl = NULL;
 
-static void update_master_gain(void)
+static int32_t effective_channel_volume_q8(uint8_t channel)
 {
-    if (mute[0]) {
-        dsp_engine_set_master_gain(0.0f);
-        return;
-    }
-    float db = (float)volume[0] / 256.0f;
-    if (db <= -90.0f) {
-        dsp_engine_set_master_gain(0.0f);
-    } else if (db >= 0.0f) {
-        dsp_engine_set_master_gain(1.0f);
-    } else {
-        dsp_engine_set_master_gain(powf(10.0f, db / 20.0f));
-    }
+    int32_t db_q8 = (int32_t)volume[0] + (int32_t)volume[channel];
+    if (db_q8 <= -90 * 256) return -90 * 256;
+    if (db_q8 >= 0) return 0;
+    return db_q8;
+}
+
+static float effective_channel_gain(uint8_t channel)
+{
+    int32_t db_q8 = effective_channel_volume_q8(channel);
+    if (mute[0] || mute[channel] || db_q8 <= -90 * 256) return 0.0f;
+    return powf(10.0f, (float)db_q8 / (256.0f * 20.0f));
+}
+
+static void update_channel_gains(void)
+{
+    dsp_engine_set_channel_gains(effective_channel_gain(1), effective_channel_gain(2));
+}
+
+static float effective_volume_db(void)
+{
+    int32_t left_db_q8 = effective_channel_volume_q8(1);
+    int32_t right_db_q8 = effective_channel_volume_q8(2);
+    return (float)(left_db_q8 + right_db_q8) / (2.0f * 256.0f);
+}
+
+static int effective_mute(void)
+{
+    return mute[0] || (mute[1] && mute[2]);
 }
 
 bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
@@ -140,6 +156,7 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
 static bool tud_audio_feature_unit_get_request(uint8_t rhport, audio_control_request_t const *request)
 {
     TU_ASSERT(request->bEntityID == UAC2_ENTITY_FEATURE_UNIT);
+    TU_VERIFY(request->bChannelNumber <= CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX);
     if (request->bControlSelector == AUDIO_FU_CTRL_MUTE && request->bRequest == AUDIO_CS_REQ_CUR) {
         audio_control_cur_1_t cur = {.bCur = mute[request->bChannelNumber]};
         return tud_audio_buffer_and_schedule_control_xfer(rhport, (tusb_control_request_t const *)request, &cur, sizeof(cur));
@@ -164,17 +181,18 @@ static bool tud_audio_feature_unit_set_request(uint8_t rhport, audio_control_req
 {
     (void)rhport;
     TU_ASSERT(request->bEntityID == UAC2_ENTITY_FEATURE_UNIT);
+    TU_VERIFY(request->bChannelNumber <= CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX);
     TU_VERIFY(request->bRequest == AUDIO_CS_REQ_CUR);
     if (request->bControlSelector == AUDIO_FU_CTRL_MUTE) {
         TU_VERIFY(request->wLength == sizeof(audio_control_cur_1_t));
         mute[request->bChannelNumber] = ((audio_control_cur_1_t const *)buf)->bCur;
-        update_master_gain();
+        update_channel_gains();
         return true;
     }
     if (request->bControlSelector == AUDIO_FU_CTRL_VOLUME) {
         TU_VERIFY(request->wLength == sizeof(audio_control_cur_2_t));
         volume[request->bChannelNumber] = ((audio_control_cur_2_t const *)buf)->bCur;
-        update_master_gain();
+        update_channel_gains();
         return true;
     }
     return false;
@@ -269,8 +287,8 @@ static void cdc_control_task(void *arg)
                         cdc_audio_status_t st = {
                             .sample_rate = current_sample_rate,
                             .streaming = audio_streaming,
-                            .vol_db = (float)volume[0] / 256.0f,
-                            .mute = mute[0],
+                            .vol_db = effective_volume_db(),
+                            .mute = effective_mute(),
                         };
                         char *resp = cdc_protocol_handle_line(rx_buf, &st);
                         if (resp) {
@@ -348,8 +366,8 @@ static void audio_dsp_task(void *arg)
 
 static uint32_t ui_get_sr(void) { return current_sample_rate; }
 static bool ui_is_streaming(void) { return audio_streaming; }
-static float ui_get_vol_db(void) { return (float)volume[0] / 256.0f; }
-static int ui_get_mute(void) { return mute[0]; }
+static float ui_get_vol_db(void) { return effective_volume_db(); }
+static int ui_get_mute(void) { return effective_mute(); }
 
 void app_main(void)
 {

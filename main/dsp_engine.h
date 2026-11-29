@@ -44,7 +44,7 @@ void dsp_engine_get_preset(dsp_preset_t *out_preset);
 void dsp_engine_set_band(uint8_t band_idx, const peq_band_t *band);
 void dsp_engine_set_preamp(float preamp_db);
 void dsp_engine_set_stage(const soundstage_cfg_t *stage);
-void dsp_engine_set_master_gain(float linear_gain);
+void dsp_engine_set_channel_gains(float left_gain, float right_gain);
 
 // Process interleaved 24-bit-in-32-bit stereo samples in-place on Core 1
 void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames);

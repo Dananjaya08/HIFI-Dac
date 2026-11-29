@@ -1,6 +1,7 @@
 #include "dsp_engine.h"
 #include "dsps_biquad.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
 #include <math.h>
 #include <string.h>
 
@@ -17,7 +18,9 @@ static dsp_preset_t pending_cfg;
 static volatile bool cfg_dirty = false;
 static volatile uint32_t active_sample_rate = 48000;
 static volatile bool sr_dirty = false;
-static volatile float master_linear_gain = 1.0f;
+static portMUX_TYPE output_gain_mux = portMUX_INITIALIZER_UNLOCKED;
+static float output_gain_l = 1.0f;
+static float output_gain_r = 1.0f;
 
 // Core 1 runtime DSP state (Internal SRAM)
 static float biquad_coeffs[PEQ_MAX_BANDS][5];
@@ -218,9 +221,15 @@ void dsp_engine_set_stage(const soundstage_cfg_t *stage)
     cfg_dirty = true;
 }
 
-void dsp_engine_set_master_gain(float linear_gain)
+void dsp_engine_set_channel_gains(float left_gain, float right_gain)
 {
-    master_linear_gain = clampf(linear_gain, 0.0f, 1.0f);
+    left_gain = clampf(left_gain, 0.0f, 1.0f);
+    right_gain = clampf(right_gain, 0.0f, 1.0f);
+
+    portENTER_CRITICAL(&output_gain_mux);
+    output_gain_l = left_gain;
+    output_gain_r = right_gain;
+    portEXIT_CRITICAL(&output_gain_mux);
 }
 
 static inline float soft_limit(float x)
@@ -250,7 +259,12 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
     const float inv_scale = 1.0f / 2147483648.0f;
     const float out_scale = 2147483647.0f;
     const float pre = preamp_linear;
-    const float vol = master_linear_gain;
+    float gain_l;
+    float gain_r;
+    portENTER_CRITICAL(&output_gain_mux);
+    gain_l = output_gain_l;
+    gain_r = output_gain_r;
+    portEXIT_CRITICAL(&output_gain_mux);
 
     size_t offset = 0;
     while (offset < num_frames) {
@@ -306,10 +320,10 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
             }
         }
 
-        // 4. Master Volume + Soft Limiter + Interleave to 32-bit I2S
+        // 4. Per-channel Output Volume + Soft Limiter + Interleave to 32-bit I2S
         for (size_t i = 0; i < blk; i++) {
-            float l = soft_limit(buf_l[i] * vol);
-            float r = soft_limit(buf_r[i] * vol);
+            float l = soft_limit(buf_l[i] * gain_l);
+            float r = soft_limit(buf_r[i] * gain_r);
             p[i * 2] = (int32_t)(l * out_scale);
             p[i * 2 + 1] = (int32_t)(r * out_scale);
         }
