@@ -5,9 +5,11 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 ## Verified Firmware Baseline
 
 - Current diagnostic USB profile: UAC2 Type-I stereo PCM, 16-bit/48 kHz, adaptive isochronous OUT, no feedback endpoint.
+- Current diagnostic device PID is `0x8101` (VID:PID `303A:8101`); serial remains `S3DAC-0001`.
 - UAC2 audio control is interface 0. Audio streaming is interface 1: alt 0 is idle; alt 1 uses OUT endpoint `0x01`. CDC-ACM occupies interfaces 2-3.
 - The board has separate USB paths: native USB OTG on GPIO 19/20 carries the DAC's UAC2 + CDC composite device; UART0 on GPIO 43/44 goes through the board's CH343 USB-to-UART bridge for console and flashing. The current `sdkconfig` selects UART console at 115200 baud and does not enable the USB CDC console, so ESP-IDF logs are expected on the CH343 serial port.
 - Received USB PCM16 is converted to Q31 before DSP. The I2S output remains stereo 32-bit slots to the PCM5102A on GPIO 12/13/14.
+- UAC2 master and channel volume/mute controls are applied as effective L/R gains; each channel's dB gain is the master value plus its channel value, with -90 dB as silence.
 - This profile was built and flashed to COM5 with hash verification. Preserve it as the diagnostic recovery baseline until a replacement is built and validated.
 
 ## Host Compatibility Evidence
@@ -22,9 +24,9 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 - WASAPI exclusive playback works through the DAC. USBPcap shows audio interface 1 alt 1 and isochronous OUT transfers on endpoint `0x01`.
 - Device Manager shows Microsoft as provider and signer, Microsoft-supplied catalog, and `usbaudio2.sys`. No manually installed vendor audio driver is required; Windows still uses its built-in class driver.
-- Media Player shared-mode playback failed with `0xC00D36B4`, while the same FLAC played in exclusive mode. The shared capture performed UAC control queries but did not select audio interface 1 alt 1 and contained no audio isochronous OUT transfers.
+- With the previous PID `0x8100`, Media Player shared-mode playback failed with `0xC00D36B4`, while the same FLAC played in exclusive mode. The shared capture performed UAC control queries but did not select audio interface 1 alt 1 and contained no audio isochronous OUT transfers.
 - USBPcap `usbpcap/cap3 .pcapng` (2026-11-30) captured the UAC2-only diagnostic device (`303A:8100`, 145-byte configuration, two UAC interfaces and no CDC) through plug-in, selection, shared playback attempt, exclusive toggle, and unplug. Enumeration and all 118 observed control-transfer URBs succeeded. Before about 27.636 seconds after the DAC's first packet, the host did not select audio interface 1 alt 1 and sent no audio isochronous OUT. It then selected alt 1; from 27.673 to 35.697 seconds, 804 isochronous OUT URBs were submitted on endpoint `0x01`, with 802 successful completions and two `0xC0010000` cancellations during teardown. The following alt-setting transitions shut the stream down. Given the user's action order, the single audio burst most likely corresponds to the exclusive-mode phase; USBPcap itself does not label WASAPI shared versus exclusive. This confirms that removing CDC did not make the earlier shared attempt start a stream, while a later phase did start one.
-- After changing the firmware PID from `0x8100` to `0x8101` (VID:PID `303A:8101`), the user reports that audio played through the DAC in Windows shared mode without exclusive mode. This is consistent with the stale-endpoint-cache hypothesis, but no post-change USBPcap or serial RX log is available to independently verify the route, stream, or causal mechanism.
+- After changing the firmware PID from `0x8100` to `0x8101` (VID:PID `303A:8101`), the user confirmed audio playback through the DAC in Windows shared mode without exclusive mode. After the per-channel gain fix, the user also confirmed the Windows volume control works. No post-change USBPcap or serial RX log is available, so these are user-confirmed results without independent USB-level verification; the PID result is consistent with, but does not prove, the stale-endpoint-cache hypothesis.
 - The exclusive capture contains audio isochronous OUT transfers. An inspected completion reported 10 packets and `iso_error_count=0`.
 - Windows' registered DAC endpoint returned a shared-engine mix format of WAVEFORMATEXTENSIBLE stereo 48 kHz, 32-bit IEEE float. This is the Windows mix format, not the USB wire format; the USB diagnostic stream remains PCM16/48 kHz.
 - A read-only snapshot showed Realtek as the Windows Console and Multimedia default endpoint. The user reports selecting PCM5102A for playback; the snapshot does not prove which endpoint a particular app used at capture time. A system-output USB capture has not yet been collected.
@@ -35,7 +37,7 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - Windows' Microsoft UAC2 driver documents support for Type-I PCM and adaptive OUT. Adaptive OUT without feedback is not, by itself, evidence of an incompatibility.
 - If a host capture never selects audio interface 1 alt 1 and has no endpoint `0x01` isochronous OUT transfers, the audio stream has not reached the firmware's DSP/I2S path. Do not diagnose this as an I2S packet-loss problem.
 - `rx_packets` is cumulative. `rx_delta` is the number of bytes received in the reporting interval; zero while no host stream is active is expected.
-- WASAPI exclusive success does not establish Windows shared-mode compatibility. Android system-mixer success establishes that exclusive mode is not universally required, but Android and Windows use different host audio stacks.
+- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user has since confirmed shared-mode playback on the current PID; older captures from PID `0x8100` remain historical and do not describe the current firmware.
 - The USBPcap files include audio payload. Do not publish or share them publicly.
 
 ## User-Confirmed Product Requirements
@@ -48,9 +50,9 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 ## Decisions and Deferred Work
 
-- Keep the working 16-bit/48 kHz adaptive profile and PID `0x8101` while confirming Windows shared-mode playback is repeatable after reconnect. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
+- Keep the working 16-bit/48 kHz adaptive profile and PID `0x8101`; the user confirms shared playback and Windows volume control work. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
 - Do not install a vendor driver; the Microsoft inbox UAC2 driver is already bound.
-- Do not change descriptors speculatively. The PID experiment is consistent with stale Windows endpoint state, but does not prove the mechanism; collect a post-change USBPcap or serial RX log if further diagnosis is needed.
+- Do not change descriptors speculatively. The PID experiment is consistent with stale Windows endpoint state, but does not prove the mechanism; collect a post-change USBPcap or serial RX log if further verification is needed.
 - Earlier explicit-feedback experiments did not deliver audio on Android; custom UAC1 work caused enumeration/UI failures. See [PROGRESS.md](./PROGRESS.md) for the detailed history.
 
 ## Reference Repository Findings

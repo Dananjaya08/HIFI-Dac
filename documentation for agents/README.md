@@ -4,12 +4,13 @@
 Firmware dan companion app untuk **ESP32-S3 (N16R8)** sebagai **USB DAC + Real-Time Audio DSP** standalone menggunakan **ESP-IDF v6.1**.
 
 ### Target Specifications
-- **Current diagnostic profile**: UAC 2.0 Stereo **16-bit / 48 kHz**, adaptive OUT endpoint tanpa feedback; bukan profil produk final.
+- **Current diagnostic profile**: UAC 2.0 Stereo **16-bit / 48 kHz**, adaptive OUT endpoint tanpa feedback, PID `0x8101`; bukan profil produk final.
 - **Product audio range (deferred)**: UAC 2.0 stereo dari minimum **16-bit / 44.1 kHz** sampai maksimum **24-bit / 96 kHz**. Common rates yang direncanakan: 44.1 / 48 / 88.2 / 96 kHz; setiap mode harus divalidasi lintas-host.
 - **DAC Output**: **PCM5102A** via I2S (`BCK=GPIO12`, `WS=GPIO13`, `DO=GPIO14`)
 - **DSP Engine (Core 1)**:
   - **15-Band Parametric EQ (PEQ)** per kanal; empat kontrol pengguna per band: filter, frequency, Q, dan gain (menggunakan `esp-dsp` Xtensa S3 PIE SIMD `dsps_biquad_f32_aes3`)
   - **Soundstage Enhancing DSP**: Mid/Side Stereo Width + Bauer/Natural Headphone Crossfeed
+  - **USB volume/mute**: master dan kanal L/R diterapkan sebagai gain efektif per kanal
   - **Preamp & Soft Limiter** untuk mencegah digital clipping
 - **Flash Presets**: 8–10 preset EQ & Soundstage disimpan di **NVS Flash**
 - **Hardware UI**: **OLED I2C 128×64** (`SSD1306` / `SSD1315`) + **4 Tombol** (UP, DOWN, OK/MENU, BACK/PRESET)
@@ -25,6 +26,7 @@ Firmware dan companion app untuk **ESP32-S3 (N16R8)** sebagai **USB DAC + Real-T
 - [Architecture](./ARCHITECTURE.md): firmware and signal-path design.
 - [Progress](./PROGRESS.md): chronological experiments and current validation status.
 - [Knowledge](./KNOWLEDGE.md): durable technical findings, decisions, and product requirements.
+- [CDC protocol](./PROTOCOL.md): JSON commands and effective volume/mute state semantics.
 
 ---
 
@@ -81,7 +83,7 @@ Untuk menguji apakah interface CDC pada USB composite mengganggu startup audio h
 idf.py -B build-uac-only -D "SDKCONFIG=sdkconfig.uac-only" -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.uac-only.defaults" build
 ```
 
-Jangan flash profil diagnostik sebagai baseline. Jika diuji pada perangkat, aplikasi kontrol CDC tidak tersedia pada koneksi Native USB; setelah tes, kembali ke build normal dan verifikasi Android serta Windows exclusive.
+Jangan flash profil diagnostik sebagai baseline. Jika diuji pada perangkat, aplikasi kontrol CDC tidak tersedia pada koneksi Native USB; setelah tes, kembali ke build normal dan verifikasi Android, Windows shared/exclusive, serta kontrol volume Windows.
 
 ## Aturan Perubahan dan Pemulihan dengan Git
 
@@ -107,4 +109,4 @@ The table below describes the default composite profile. The `USB_DAC_UAC_ONLY` 
 
 The DAC is recognized with Microsoft's inbox USB Audio 2.0 class driver (`usbaudio2.sys`); Device Manager showed Microsoft as provider and signer. No vendor driver installation is needed. Windows still loads this built-in driver, so “driver-free” means plug-and-play without a manually installed vendor driver.
 
-Windows WASAPI exclusive playback and Android system-mixer playback are verified. Windows shared-mode playback is not: the Media Player capture shows no selection of audio interface 1 alt 1 and no audio OUT transfers. See [PROGRESS.md](./PROGRESS.md) for capture evidence, current limitations, and the next diagnostic step.
+Windows WASAPI exclusive playback and Android system-mixer playback are verified. The user confirms Windows shared-mode audio and endpoint volume control work with PID `0x8101` and the per-channel gain fix. No post-change USBPcap evidence is available; see [PROGRESS.md](./PROGRESS.md) for the test history.

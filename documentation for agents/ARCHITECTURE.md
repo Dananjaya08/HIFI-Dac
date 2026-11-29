@@ -39,7 +39,9 @@ Convert signed 16-bit PCM to Q31/int32 (left-aligned)
    │   • Bauer/Natural Crossfeed: 1st-order LPF (~700 Hz) cross-feed L↔R
    │
    ▼
-[5] Master Digital Volume + Soft Clip / Limiter (tanh / clamp)
+[5] Per-channel Digital Volume + Soft Clip / Limiter (tanh / clamp)
+    • Gain efektif L/R = volume master + volume kanal (Q8 dB), sebelum limiter
+    • Snapshot gain stereo dilindungi critical section saat dibagikan antar-core
    │
    ▼
 [6] Interleave & Scale -> int32_t (24-bit MSB-aligned in 32-bit I2S slot)
@@ -53,11 +55,12 @@ I2S DMA TX -> PCM5102A (GPIO 12/13/14)
 ## 3. USB Audio Interface (Current Diagnostic Profile)
 
 - USB composite device: UAC2 audio control on interface 0, audio streaming on interface 1, and CDC-ACM control/data on interfaces 2–3.
+- Current diagnostic USB PID: `0x8101` (VID:PID `303A:8101`); serial remains `S3DAC-0001`.
 - Streaming interface 1 alt 0 is idle and has no audio endpoint. Alt 1 exposes one adaptive isochronous OUT endpoint (`0x01`) carrying stereo PCM16 at 48 kHz; no feedback endpoint is used.
 - USB PCM16 samples are converted to Q31 before DSP. I2S remains stereo 32-bit slots; the USB bit depth does not change the I2S slot width.
 - Host must select audio interface 1 alt 1 and send endpoint `0x01` data before the DSP/I2S path can produce audio. A capture with no such selection is a host/shared-endpoint startup failure, not evidence that the I2S writer received and lost audio.
 - Windows may expose a 32-bit-float shared-engine mix format while the USB endpoint carries PCM16. These are different layers; the Windows audio engine normally converts between them.
-- This is a diagnostic profile, not the final 24-bit/multi-rate product profile. See [PROGRESS.md](./PROGRESS.md) for host results and unresolved Windows shared-mode behavior.
+- This is a diagnostic profile, not the final 24-bit/multi-rate product profile. The user confirms Windows shared playback and volume control work with the current PID and per-channel gain fix; no post-change USB capture is available. See [PROGRESS.md](./PROGRESS.md) for the test history.
 
 ## 4. Product Requirements and Priorities
 

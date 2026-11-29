@@ -36,6 +36,9 @@ Perubahan atau regresi firmware harus dipulihkan dari checkpoint Git, bukan deng
 }
 ```
 
+- `vol_db` adalah rata-rata dB efektif kanal kiri/kanan setelah volume master dan volume kanal dijumlahkan; nilai UAC memakai satuan 1/256 dB dan dibatasi senyap pada -90 dB.
+- `mute` bernilai `1` bila master mute aktif atau kedua kanal dimute; mute satu kanal saja tidak berarti seluruh keluaran senyap.
+
 ### 2. Set Single PEQ Band
 - `band`: `0..14`
 - `type`: `0=Peaking, 1=LowShelf, 2=HighShelf, 3=LowPass, 4=HighPass`
