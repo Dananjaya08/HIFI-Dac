@@ -3,7 +3,7 @@
 #include "usb_descriptors.h"
 
 #define USB_VID   0x303A  // Espressif VID
-#define USB_PID   0x8100  // Custom PID for ESP32-S3 USB DAC + DSP
+#define USB_PID   0x8101  // Custom PID for ESP32-S3 USB DAC + DSP
 
 //--------------------------------------------------------------------+
 // Device Descriptor
