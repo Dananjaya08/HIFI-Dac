@@ -1,49 +1,24 @@
-# Hi-Fi DAC & Headphone Amplifier
+# ESP32-S3 High-Performance USB DAC
 
-A high-performance portable Hi-Fi USB DAC & Headphone Amplifier designed with [tscircuit](https://tscircuit.com) (Hardware as Code).
+Firmware for an ESP32-S3 USB DAC using a PCM5102A I2S DAC and real-time DSP.
 
-## 🚀 Overview
+## Current status
 
-Inspired by audiophile dongle DACs like the iBasso DC07Pro and FiiO Melody, this project implements a complete dual-mono balanced architecture capable of native DSD512 and PCM 768kHz/32-bit decoding, onboard 10-band hardware PEQ, and desktop-grade amplification.
+- Diagnostic USB audio profile: UAC2 stereo PCM16, 48 kHz, adaptive isochronous OUT.
+- Android system-mixer playback and Windows WASAPI exclusive playback have been verified.
+- Windows shared-mode playback is still under investigation.
+- Product target: stereo 16-bit/44.1 kHz through 24-bit/96 kHz; the wider range is not yet implemented or validated.
 
-## 🛠️ Key Specifications
+## Hardware connections
 
-- **Controller / USB DSP**: XMOS XU316 (16-core xCORE-200 / 300 series) with asynchronous USB Audio Class 2.0.
-- **Clocking**: Dual femtosecond ultra-low phase noise audio oscillators (45.1584 MHz / 49.152 MHz).
-- **DAC Stage**: Dual ESS Sabre ES9039Q2M (True Dual-Mono configuration).
-- **Amplifier Stage**: Dual SGM8262 high-current low-noise operational amplifiers.
-- **Outputs**:
-  - 4.4mm Pentaconn Balanced Output
-  - 3.5mm Single-Ended Stereo Output (with S/PDIF Coaxial support)
-- **Power Architecture**:
-  - Dual USB-C: Port 1 (Audio + 5V Bus) & Port 2 (USB-PD High Voltage Desktop Mode, 9V/12V via CH224K).
-  - Ultra-low noise LDOs (TI TPS7A20 series) with dedicated analog, digital, and peripheral power isolation.
-- **Display & Controls**:
-  - 0.96" Monochrome I2C OLED display
-  - Rotary encoder for stepped digital volume control
-  - Physical Ultra-High Gain (UHG) mode switch
-  - 3.5mm TRRS mic input with CTIA/OMTP auto-detection (TS3A225E) and dedicated audio ADC.
-- **Enclosure Design**: CNC aluminum body for rear thermal heatsinking with a transparent front window.
+- PCM5102A: BCK GPIO 12, LCK/WS GPIO 13, DIN GPIO 14.
+- Native USB OTG: GPIO 19/20 for DAC audio and CDC control.
+- UART0 via CH343: GPIO 43/44 for serial console and flashing.
 
-## 📂 Project Structure
+See [documentation for agents/README.md](./documentation%20for%20agents/README.md) for pinout and build instructions.
 
-- `index.tsx`: Main tscircuit schematic & PCB design file.
-- `.agents/`: Project memory, rules, and hardware engineering specifications.
-- `package.json`: Project dependencies and scripts.
+## Project documentation
 
-## 💻 Getting Started
-
-### Prerequisites
-- Node.js (v18+)
-
-### Development
-```bash
-# Install dependencies
-npm install
-
-# Start tscircuit development preview
-npm run dev
-```
-
-## 📄 License
-MIT
+- [Architecture](./documentation%20for%20agents/ARCHITECTURE.md)
+- [Progress and test history](./documentation%20for%20agents/PROGRESS.md)
+- [Verified knowledge and decisions](./documentation%20for%20agents/KNOWLEDGE.md)
