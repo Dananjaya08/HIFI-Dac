@@ -1,11 +1,15 @@
 #ifndef USB_DESCRIPTORS_H_
 #define USB_DESCRIPTORS_H_
 
+#include "sdkconfig.h"
+
 enum {
     ITF_NUM_AUDIO_CONTROL = 0,
     ITF_NUM_AUDIO_STREAMING,
+#if !CONFIG_USB_DAC_UAC_ONLY
     ITF_NUM_CDC,
     ITF_NUM_CDC_DATA,
+#endif
     ITF_NUM_TOTAL
 };
 

@@ -1,9 +1,11 @@
 # ESP-IDF
 /build/
+/build-uac-only/
 /managed_components/
 /.vscode/
 /sdkconfig.old
 /sdkconfig.backup
+/sdkconfig.uac-only
 __pycache__/
 *.py[cod]
 

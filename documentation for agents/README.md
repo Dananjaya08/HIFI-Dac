@@ -73,6 +73,16 @@ idf.py -p COM5 flash monitor
 
 Sebelum flash ulang, tutup serial monitor atau terminal lain yang sedang memakai COM tersebut. Untuk menghindari port tetap terkunci, build/flash dan monitor dapat dijalankan sebagai langkah terpisah.
 
+### Build Diagnostik UAC2-Only
+
+Untuk menguji apakah interface CDC pada USB composite mengganggu startup audio host, build profil terpisah tanpa CDC. Profil ini tetap menggunakan UAC2; AudioControl wajib tetap ada. Log serial tetap tersedia lewat UART0/CH343. Perintah ini memakai build directory dan `sdkconfig` terpisah, sehingga konfigurasi normal tidak berubah:
+
+```powershell
+idf.py -B build-uac-only -D "SDKCONFIG=sdkconfig.uac-only" -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.uac-only.defaults" build
+```
+
+Jangan flash profil diagnostik sebagai baseline. Jika diuji pada perangkat, aplikasi kontrol CDC tidak tersedia pada koneksi Native USB; setelah tes, kembali ke build normal dan verifikasi Android serta Windows exclusive.
+
 ## Aturan Perubahan dan Pemulihan dengan Git
 
 - Sebelum mengubah firmware, periksa `git status`, diff, dan riwayat commit untuk memahami perubahan lokal serta menemukan versi stabil terakhir.
@@ -83,6 +93,8 @@ Sebelum flash ulang, tutup serial monitor atau terminal lain yang sedang memakai
 - Setelah pemulihan, build terlebih dahulu. Flash hanya setelah build berhasil, kemudian verifikasi log boot dan perilaku perangkat; jangan menyatakan perangkat pulih hanya berdasarkan keberhasilan build/flash.
 
 ### USB Endpoints Allocation
+The table below describes the default composite profile. The `USB_DAC_UAC_ONLY` diagnostic profile advertises only audio endpoint `0x01`.
+
 | Endpoint | Tipe | Fungsi |
 |---|---|---|
 | `0x01` (OUT) | Isochronous | UAC 2.0 Audio Data (current test profile: 16-bit / 48 kHz, adaptive) |

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -12,7 +13,9 @@
 #include "i2s_audio.h"
 #include "dsp_engine.h"
 #include "preset_nvs.h"
+#if !CONFIG_USB_DAC_UAC_ONLY
 #include "cdc_protocol.h"
+#endif
 #include "oled_ui.h"
 
 static const char *TAG = "usb_dac";
@@ -226,7 +229,7 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *request)
 }
 
 //--------------------------------------------------------------------+
-// Core 0: TinyUSB Device Task + CDC Control Task
+// Core 0: TinyUSB Device Task
 //--------------------------------------------------------------------+
 static void usb_device_task(void *arg)
 {
@@ -236,6 +239,7 @@ static void usb_device_task(void *arg)
     }
 }
 
+#if !CONFIG_USB_DAC_UAC_ONLY
 static void cdc_write_all(const char *data, size_t len)
 {
     size_t sent = 0;
@@ -284,6 +288,7 @@ static void cdc_control_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
+#endif
 
 //--------------------------------------------------------------------+
 // Core 1: Real-Time Audio & DSP Task
@@ -378,7 +383,9 @@ void app_main(void)
     }
 
     xTaskCreatePinnedToCore(usb_device_task, "usb_dev", 4096, NULL, 5, NULL, 0);
+#if !CONFIG_USB_DAC_UAC_ONLY
     xTaskCreatePinnedToCore(cdc_control_task, "cdc_ctrl", 6144, NULL, 3, NULL, 0);
+#endif
     xTaskCreatePinnedToCore(audio_dsp_task, "audio_dsp", 8192, NULL, configMAX_PRIORITIES - 2, NULL, 1);
 
     ui_callbacks_t ui_cbs = {
@@ -389,5 +396,9 @@ void app_main(void)
     };
     oled_ui_start(&ui_cbs);
 
+#if CONFIG_USB_DAC_UAC_ONLY
+    ESP_LOGI(TAG, "System ready. Native USB OTG exposes UAC2 only; CDC control is disabled.");
+#else
     ESP_LOGI(TAG, "System ready. Connect Native USB OTG (GPIO19/20) to PC/Android.");
+#endif
 }

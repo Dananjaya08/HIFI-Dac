@@ -1,0 +1,11 @@
+menu "USB DAC diagnostics"
+
+config USB_DAC_UAC_ONLY
+    bool "Disable CDC on native USB (UAC2-only diagnostic)"
+    default n
+    help
+        Expose only the UAC2 AudioControl and AudioStreaming interfaces.
+        Use this to test whether the native USB composite CDC interface affects
+        host audio startup. Serial console remains available over UART0.
+
+endmenu

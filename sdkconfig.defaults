@@ -17,6 +17,6 @@ CONFIG_SPIRAM_SPEED_80M=y
 # FreeRTOS 1000Hz tick for responsive UI & USB
 CONFIG_FREERTOS_HZ=1000
 
-# Console on UART0 (CH343) so Native USB OTG is 100% dedicated to UAC + CDC
+# Console on UART0 (CH343) so Native USB OTG remains separate from serial logs
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
