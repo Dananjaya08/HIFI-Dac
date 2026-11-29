@@ -4,15 +4,27 @@
 Firmware dan companion app untuk **ESP32-S3 (N16R8)** sebagai **USB DAC + Real-Time Audio DSP** standalone menggunakan **ESP-IDF v6.1**.
 
 ### Target Specifications
-- **USB Audio**: UAC 2.0 Stereo **24-bit** (32-bit slot) @ **44.1 / 48 / 88.2 / 96 kHz** dengan **Asynchronous Explicit Feedback Endpoint**
+- **Current diagnostic profile**: UAC 2.0 Stereo **16-bit / 48 kHz**, adaptive OUT endpoint tanpa feedback; bukan profil produk final.
+- **Product audio range (deferred)**: UAC 2.0 stereo dari minimum **16-bit / 44.1 kHz** sampai maksimum **24-bit / 96 kHz**. Common rates yang direncanakan: 44.1 / 48 / 88.2 / 96 kHz; setiap mode harus divalidasi lintas-host.
 - **DAC Output**: **PCM5102A** via I2S (`BCK=GPIO12`, `WS=GPIO13`, `DO=GPIO14`)
 - **DSP Engine (Core 1)**:
-  - **15-Band Parametric EQ (PEQ)** per kanal (menggunakan `esp-dsp` Xtensa S3 PIE SIMD `dsps_biquad_f32_aes3`)
+  - **15-Band Parametric EQ (PEQ)** per kanal; empat kontrol pengguna per band: filter, frequency, Q, dan gain (menggunakan `esp-dsp` Xtensa S3 PIE SIMD `dsps_biquad_f32_aes3`)
   - **Soundstage Enhancing DSP**: Mid/Side Stereo Width + Bauer/Natural Headphone Crossfeed
   - **Preamp & Soft Limiter** untuk mencegah digital clipping
 - **Flash Presets**: 8–10 preset EQ & Soundstage disimpan di **NVS Flash**
 - **Hardware UI**: **OLED I2C 128×64** (`SSD1306` / `SSD1315`) + **4 Tombol** (UP, DOWN, OK/MENU, BACK/PRESET)
 - **USB Control**: **USB Composite (UAC 2.0 + CDC-ACM)** melalui 1 kabel USB OTG untuk aplikasi **Desktop** & **Android**
+
+### Product Priorities
+1. **Audio foundation**: preserve the 16/44.1 minimum through 24/96 maximum target and verify reliable class-compliant playback, including Windows shared mode.
+2. **Easy app control**: expose the 15 PEQ bands and DSP settings in a straightforward companion app.
+3. **Mini OLED UX**: improve the existing small-display UI later, after audio and app controls.
+4. **Gaming mode (lowest priority)**: control the PCM5102A `FLT` input between GND and 3.3 V. GPIO assignment and board-level electrical behavior must be verified before implementation.
+
+### Documentation
+- [Architecture](./ARCHITECTURE.md): firmware and signal-path design.
+- [Progress](./PROGRESS.md): chronological experiments and current validation status.
+- [Knowledge](./KNOWLEDGE.md): durable technical findings, decisions, and product requirements.
 
 ---
 
@@ -73,8 +85,14 @@ Sebelum flash ulang, tutup serial monitor atau terminal lain yang sedang memakai
 ### USB Endpoints Allocation
 | Endpoint | Tipe | Fungsi |
 |---|---|---|
-| `0x01` (OUT) | Isochronous | UAC 2.0 Audio Data (max 776 bytes/ms @ 96kHz/32-bit slot) |
-| `0x81` (IN) | Isochronous | UAC 2.0 Async Feedback (FIFO count method) |
+| `0x01` (OUT) | Isochronous | UAC 2.0 Audio Data (current test profile: 16-bit / 48 kHz, adaptive) |
+| `0x81` (IN) | — | Tidak dipakai pada profil tes adaptive saat ini |
 | `0x82` (IN) | Interrupt | CDC-ACM Notification |
 | `0x03` (OUT) | Bulk | CDC-ACM Control RX (JSON commands) |
 | `0x83` (IN) | Bulk | CDC-ACM Control TX (JSON responses) |
+
+### Windows UAC2 Driver Status
+
+The DAC is recognized with Microsoft's inbox USB Audio 2.0 class driver (`usbaudio2.sys`); Device Manager showed Microsoft as provider and signer. No vendor driver installation is needed. Windows still loads this built-in driver, so “driver-free” means plug-and-play without a manually installed vendor driver.
+
+Windows WASAPI exclusive playback and Android system-mixer playback are verified. Windows shared-mode playback is not: the Media Player capture shows no selection of audio interface 1 alt 1 and no audio OUT transfers. See [PROGRESS.md](./PROGRESS.md) for capture evidence, current limitations, and the next diagnostic step.

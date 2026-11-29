@@ -225,21 +225,6 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *request)
     return true;
 }
 
-void tud_audio_feedback_params_cb(uint8_t func_id, uint8_t alt_itf, audio_feedback_params_t *feedback_param)
-{
-    (void)func_id;
-    feedback_param->method = AUDIO_FEEDBACK_METHOD_FIFO_COUNT;
-    feedback_param->sample_freq = current_sample_rate;
-    ESP_LOGI(TAG, "UAC2 feedback setup: alt=%u sample_rate=%lu Hz",
-             alt_itf, (unsigned long)feedback_param->sample_freq);
-}
-
-bool tud_audio_feedback_format_correction_cb(uint8_t func_id)
-{
-    (void)func_id;
-    return tud_speed_get() == TUSB_SPEED_FULL;
-}
-
 //--------------------------------------------------------------------+
 // Core 0: TinyUSB Device Task + CDC Control Task
 //--------------------------------------------------------------------+
@@ -303,7 +288,8 @@ static void cdc_control_task(void *arg)
 //--------------------------------------------------------------------+
 // Core 1: Real-Time Audio & DSP Task
 //--------------------------------------------------------------------+
-static int32_t audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 4];
+static int16_t usb_audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / sizeof(int16_t)];
+static int32_t audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 2];
 
 static void audio_dsp_task(void *arg)
 {
@@ -332,19 +318,22 @@ static void audio_dsp_task(void *arg)
         }
 
         uint16_t avail = tud_audio_available();
-        if (avail >= 8) {
+        if (avail >= 4) {
             uint16_t to_read = avail;
-            if (to_read > sizeof(audio_buf)) {
-                to_read = sizeof(audio_buf);
+            if (to_read > sizeof(usb_audio_buf)) {
+                to_read = sizeof(usb_audio_buf);
             }
-            to_read &= ~0x7;
+            to_read &= ~0x3;
 
-            uint16_t bytes_read = tud_audio_read(audio_buf, to_read);
+            uint16_t bytes_read = tud_audio_read(usb_audio_buf, to_read);
             if (bytes_read > 0) {
-                size_t num_frames = bytes_read / 8;
+                size_t num_frames = bytes_read / 4;
+                for (size_t i = 0; i < num_frames * 2; i++) {
+                    audio_buf[i] = (int32_t)usb_audio_buf[i] * 65536;
+                }
                 dsp_engine_process_i32(audio_buf, num_frames);
                 size_t written = 0;
-                i2s_audio_write(audio_buf, bytes_read, &written, 20);
+                i2s_audio_write(audio_buf, num_frames * 2 * sizeof(audio_buf[0]), &written, 20);
             }
         } else {
             vTaskDelay(1);

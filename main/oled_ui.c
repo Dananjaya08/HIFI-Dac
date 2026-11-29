@@ -420,7 +420,7 @@ static void render_ui(void)
         fb_text(0, 0, line, 1, false);
         fb_hline(0, 10, 128);
 
-        snprintf(line, sizeof(line), "%lu.%luk/24b", (unsigned long)(sr / 1000), (unsigned long)((sr % 1000) / 100));
+        snprintf(line, sizeof(line), "%lu.%luk/16b", (unsigned long)(sr / 1000), (unsigned long)((sr % 1000) / 100));
         fb_text(0, 15, line, 2, false);
 
         snprintf(line, sizeof(line), "P%u: %s", preset_nvs_get_active_id(), p.name);

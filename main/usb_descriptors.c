@@ -37,10 +37,9 @@ uint8_t const *tud_descriptor_device_cb(void)
 //--------------------------------------------------------------------+
 // Configuration Descriptor
 //--------------------------------------------------------------------+
-#define CONFIG_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_AUDIO_SPEAKER_STEREO_FB_DESC_LEN + TUD_CDC_DESC_LEN)
+#define CONFIG_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_AUDIO_SPEAKER_STEREO_ADAPTIVE_DESC_LEN + TUD_CDC_DESC_LEN)
 
 #define EPNUM_AUDIO_OUT   0x01
-#define EPNUM_AUDIO_FB    0x81
 #define EPNUM_CDC_NOTIF   0x82
 #define EPNUM_CDC_OUT     0x03
 #define EPNUM_CDC_IN      0x83
@@ -48,16 +47,14 @@ uint8_t const *tud_descriptor_device_cb(void)
 uint8_t const desc_configuration[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x00, 250),
 
-    // UAC 2.0 Stereo Speaker with Explicit Feedback Endpoint
-    TUD_AUDIO_SPEAKER_STEREO_FB_DESCRIPTOR(
+    // Experimental UAC 2.0 48 kHz/16-bit adaptive speaker profile
+    TUD_AUDIO_SPEAKER_STEREO_ADAPTIVE_DESCRIPTOR(
         ITF_NUM_AUDIO_CONTROL,
         4,
         CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_RX,
         CFG_TUD_AUDIO_FUNC_1_RESOLUTION_RX,
         EPNUM_AUDIO_OUT,
-        CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX,
-        EPNUM_AUDIO_FB,
-        3
+        CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX
     ),
 
     // CDC-ACM Control Interface (Desktop & Android App)
@@ -78,7 +75,7 @@ char const *string_desc_arr[] = {
     "ESP32-S3 Audio",                 // 1: Manufacturer
     "ESP32-S3 Hi-Res USB DAC",        // 2: Product
     "S3DAC-0001",                     // 3: Serial
-    "PCM5102A 24bit/96kHz Out",       // 4: Audio Interface
+    "PCM5102A 16bit/48kHz Test",      // 4: Audio Interface
     "DAC DSP Control Port",           // 5: CDC Control Interface
 };
 
