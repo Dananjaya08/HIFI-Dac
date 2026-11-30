@@ -55,12 +55,12 @@ I2S DMA TX -> PCM5102A (GPIO 12/13/14)
 ## 3. USB Audio Interface (Current Diagnostic Profile)
 
 - USB composite device: UAC2 audio control on interface 0, audio streaming on interface 1, and CDC-ACM control/data on interfaces 2–3.
-- Current diagnostic USB PID: `0x8101` (VID:PID `303A:8101`); serial remains `S3DAC-0001`.
-- Streaming interface 1 alt 0 is idle and has no audio endpoint. Alt 1 exposes one adaptive isochronous OUT endpoint (`0x01`) carrying stereo PCM16 at 48 kHz; no feedback endpoint is used.
+- Candidate diagnostic USB PID: `0x8102` (VID:PID `303A:8102`); serial remains `S3DAC-0001`.
+- Streaming interface 1 alt 0 is idle and has no audio endpoint. Alt 1 exposes one adaptive isochronous OUT endpoint (`0x01`) carrying stereo PCM16 at 44.1 or 48 kHz; no feedback endpoint is used.
 - USB PCM16 samples are converted to Q31 before DSP. I2S remains stereo 32-bit slots; the USB bit depth does not change the I2S slot width.
 - Host must select audio interface 1 alt 1 and send endpoint `0x01` data before the DSP/I2S path can produce audio. A capture with no such selection is a host/shared-endpoint startup failure, not evidence that the I2S writer received and lost audio.
 - Windows may expose a 32-bit-float shared-engine mix format while the USB endpoint carries PCM16. These are different layers; the Windows audio engine normally converts between them.
-- This is a diagnostic profile, not the final 24-bit/multi-rate product profile. The user confirms Windows shared playback and volume control work with the current PID and per-channel gain fix; no post-change USB capture is available. See [PROGRESS.md](./PROGRESS.md) for the test history.
+- This is a diagnostic profile, not the final 24-bit/multi-rate product profile. PID `0x8102` was built, flashed, and booted; Windows/Android playback and repeated rate switching are still awaiting user tests. The previous PID `0x8101` firmware had user-confirmed Windows shared playback and volume control. See [PROGRESS.md](./PROGRESS.md) for the test history.
 
 ## 4. Product Requirements and Priorities
 

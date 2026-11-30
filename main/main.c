@@ -21,11 +21,12 @@
 static const char *TAG = "usb_dac";
 
 // Supported sample rates (UAC2)
-static const uint32_t sample_rates[] = {48000};
+static const uint32_t sample_rates[] = {44100, 48000};
 #define N_SAMPLE_RATES TU_ARRAY_SIZE(sample_rates)
 
-static volatile uint32_t current_sample_rate = 48000;
-static volatile bool rate_changed = false;
+static uint32_t current_sample_rate = 48000;
+static bool rate_changed = false;
+static portMUX_TYPE sample_rate_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool audio_streaming = false;
 static volatile uint32_t audio_rx_bytes_total = 0;
 static volatile uint32_t audio_rx_packets_total = 0;
@@ -35,6 +36,44 @@ static int8_t mute[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX + 1] = {0};
 static int16_t volume[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX + 1] = {0};
 
 static usb_phy_handle_t phy_hdl = NULL;
+
+static uint32_t sample_rate_snapshot(void)
+{
+    portENTER_CRITICAL(&sample_rate_mux);
+    uint32_t sample_rate = current_sample_rate;
+    portEXIT_CRITICAL(&sample_rate_mux);
+    return sample_rate;
+}
+
+static void set_sample_rate(uint32_t sample_rate)
+{
+    portENTER_CRITICAL(&sample_rate_mux);
+    if (sample_rate != current_sample_rate) {
+        current_sample_rate = sample_rate;
+        rate_changed = true;
+    }
+    portEXIT_CRITICAL(&sample_rate_mux);
+}
+
+static bool take_sample_rate_change(uint32_t *sample_rate)
+{
+    bool changed;
+    portENTER_CRITICAL(&sample_rate_mux);
+    changed = rate_changed;
+    if (changed) {
+        *sample_rate = current_sample_rate;
+        rate_changed = false;
+    }
+    portEXIT_CRITICAL(&sample_rate_mux);
+    return changed;
+}
+
+static void retry_sample_rate_change(void)
+{
+    portENTER_CRITICAL(&sample_rate_mux);
+    rate_changed = true;
+    portEXIT_CRITICAL(&sample_rate_mux);
+}
 
 static int32_t effective_channel_volume_q8(uint8_t channel)
 {
@@ -102,7 +141,7 @@ static bool tud_audio_clock_get_request(uint8_t rhport, audio_control_request_t 
     TU_ASSERT(request->bEntityID == UAC2_ENTITY_CLOCK);
     if (request->bControlSelector == AUDIO_CS_CTRL_SAM_FREQ) {
         if (request->bRequest == AUDIO_CS_REQ_CUR) {
-            audio_control_cur_4_t curf = {(int32_t)tu_htole32(current_sample_rate)};
+            audio_control_cur_4_t curf = {(int32_t)tu_htole32(sample_rate_snapshot())};
             return tud_audio_buffer_and_schedule_control_xfer(rhport, (tusb_control_request_t const *)request, &curf, sizeof(curf));
         } else if (request->bRequest == AUDIO_CS_REQ_RANGE) {
             audio_control_range_4_n_t(N_SAMPLE_RATES) rangef = {
@@ -130,8 +169,9 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
     if (request->bControlSelector == AUDIO_CS_CTRL_SAM_FREQ) {
         TU_VERIFY(request->wLength == sizeof(audio_control_cur_4_t));
         uint32_t new_rate = (uint32_t)((audio_control_cur_4_t const *)buf)->bCur;
+        uint32_t previous_rate = sample_rate_snapshot();
         ESP_LOGI(TAG, "UAC2 clock SET_CUR: %lu -> %lu Hz",
-                 (unsigned long)current_sample_rate, (unsigned long)new_rate);
+                 (unsigned long)previous_rate, (unsigned long)new_rate);
         bool supported = false;
         for (uint8_t i = 0; i < N_SAMPLE_RATES; i++) {
             if (new_rate == sample_rates[i]) {
@@ -144,10 +184,7 @@ static bool tud_audio_clock_set_request(uint8_t rhport, audio_control_request_t 
                      (unsigned long)new_rate);
             return false;
         }
-        if (new_rate != current_sample_rate) {
-            current_sample_rate = new_rate;
-            rate_changed = true;
-        }
+        set_sample_rate(new_rate);
         return true;
     }
     return false;
@@ -285,7 +322,7 @@ static void cdc_control_task(void *arg)
                     if (rx_pos > 0) {
                         rx_buf[rx_pos] = '\0';
                         cdc_audio_status_t st = {
-                            .sample_rate = current_sample_rate,
+                            .sample_rate = sample_rate_snapshot(),
                             .streaming = audio_streaming,
                             .vol_db = effective_volume_db(),
                             .mute = effective_mute(),
@@ -319,21 +356,31 @@ static void audio_dsp_task(void *arg)
     (void)arg;
     TickType_t last_audio_log = 0;
     uint32_t last_rx_bytes = 0;
+    uint32_t requested_sample_rate;
     ESP_LOGI(TAG, "Audio DSP task running on Core %d", xPortGetCoreID());
 
     while (1) {
-        if (rate_changed) {
-            rate_changed = false;
-            ESP_ERROR_CHECK(i2s_audio_set_rate(current_sample_rate));
-            dsp_engine_set_sample_rate(current_sample_rate);
+        if (take_sample_rate_change(&requested_sample_rate)) {
+            esp_err_t err = i2s_audio_set_rate(requested_sample_rate);
+            if (err == ESP_OK) {
+                dsp_engine_set_sample_rate(requested_sample_rate);
+                ESP_LOGI(TAG, "Applied sample rate: %lu Hz",
+                         (unsigned long)requested_sample_rate);
+            } else {
+                ESP_LOGE(TAG, "Sample-rate switch to %lu Hz failed: %s; retrying",
+                         (unsigned long)requested_sample_rate, esp_err_to_name(err));
+                retry_sample_rate_change();
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
         }
 
         TickType_t now = xTaskGetTickCount();
         if (now - last_audio_log >= pdMS_TO_TICKS(5000)) {
             uint32_t rx_bytes = audio_rx_bytes_total;
+            uint32_t sample_rate = sample_rate_snapshot();
             ESP_LOGI(TAG, "Audio status: streaming=%d sr=%lu rx_packets=%lu rx_delta=%lu bytes",
                      audio_streaming,
-                     (unsigned long)current_sample_rate,
+                     (unsigned long)sample_rate,
                      (unsigned long)audio_rx_packets_total,
                      (unsigned long)(rx_bytes - last_rx_bytes));
             last_rx_bytes = rx_bytes;
@@ -364,7 +411,7 @@ static void audio_dsp_task(void *arg)
     }
 }
 
-static uint32_t ui_get_sr(void) { return current_sample_rate; }
+static uint32_t ui_get_sr(void) { return sample_rate_snapshot(); }
 static bool ui_is_streaming(void) { return audio_streaming; }
 static float ui_get_vol_db(void) { return effective_volume_db(); }
 static int ui_get_mute(void) { return effective_mute(); }
@@ -379,7 +426,7 @@ void app_main(void)
 
     ESP_LOGI(TAG, "=== ESP32-S3 Hi-Res USB DAC + DSP (UAC2) ===");
 
-    dsp_engine_init(current_sample_rate);
+    dsp_engine_init(sample_rate_snapshot());
     ESP_ERROR_CHECK(preset_nvs_init());
 
     dsp_preset_t active_p;
@@ -388,7 +435,7 @@ void app_main(void)
         ESP_LOGI(TAG, "Loaded preset %u: %s", preset_nvs_get_active_id(), active_p.name);
     }
 
-    ESP_ERROR_CHECK(i2s_audio_init(current_sample_rate));
+    ESP_ERROR_CHECK(i2s_audio_init(sample_rate_snapshot()));
     usb_phy_init_device();
 
     tusb_rhport_init_t dev_init = {

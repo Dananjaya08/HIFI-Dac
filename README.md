@@ -4,10 +4,10 @@ Firmware for an ESP32-S3 USB DAC using a PCM5102A I2S DAC and real-time DSP.
 
 ## Current status
 
-- Diagnostic USB audio profile: UAC2 stereo PCM16, 48 kHz, adaptive isochronous OUT.
-- Android system-mixer playback and Windows WASAPI exclusive playback have been verified.
-- The user confirms Windows shared-mode audio and the Windows volume control work with PID `0x8101` and the per-channel gain fix. No post-change USBPcap capture has been collected.
-- Product target: stereo 16-bit/44.1 kHz through 24-bit/96 kHz; the wider range is not yet implemented or validated.
+- Candidate diagnostic USB profile: UAC2 stereo PCM16, 44.1/48 kHz, adaptive isochronous OUT, PID `0x8102`; Windows/Android playback tests are pending.
+- Android system-mixer playback and Windows WASAPI exclusive playback were verified on the previous PID `0x8101` firmware.
+- Windows shared-mode audio and volume control were confirmed by the user on the previous PID `0x8101` firmware. The current PID `0x8102` profile has not yet been host-validated.
+- Remaining product target: 16-bit/88.2 kHz through 24-bit/96 kHz is not implemented; the current 44.1/48 kHz candidate still needs host validation.
 
 ## Hardware connections
 

@@ -4,13 +4,13 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 ## Verified Firmware Baseline
 
-- Current diagnostic USB profile: UAC2 Type-I stereo PCM, 16-bit/48 kHz, adaptive isochronous OUT, no feedback endpoint.
-- Current diagnostic device PID is `0x8101` (VID:PID `303A:8101`); serial remains `S3DAC-0001`.
+- Candidate diagnostic USB profile: UAC2 Type-I stereo PCM, 16-bit/44.1 and 48 kHz, adaptive isochronous OUT, no feedback endpoint.
+- Candidate device PID is `0x8102` (VID:PID `303A:8102`); serial remains `S3DAC-0001`.
 - UAC2 audio control is interface 0. Audio streaming is interface 1: alt 0 is idle; alt 1 uses OUT endpoint `0x01`. CDC-ACM occupies interfaces 2-3.
 - The board has separate USB paths: native USB OTG on GPIO 19/20 carries the DAC's UAC2 + CDC composite device; UART0 on GPIO 43/44 goes through the board's CH343 USB-to-UART bridge for console and flashing. The current `sdkconfig` selects UART console at 115200 baud and does not enable the USB CDC console, so ESP-IDF logs are expected on the CH343 serial port.
 - Received USB PCM16 is converted to Q31 before DSP. The I2S output remains stereo 32-bit slots to the PCM5102A on GPIO 12/13/14.
 - UAC2 master and channel volume/mute controls are applied as effective L/R gains; each channel's dB gain is the master value plus its channel value, with -90 dB as silence.
-- This profile was built and flashed to COM5 with hash verification. Preserve it as the diagnostic recovery baseline until a replacement is built and validated.
+- The candidate was built and flashed to COM5 with hash verification and booted normally. Host playback and repeated sample-rate switching are not yet validated; preserve the prior PID `0x8101` checkpoint as the last host-tested baseline.
 
 ## Host Compatibility Evidence
 
@@ -37,7 +37,7 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - Windows' Microsoft UAC2 driver documents support for Type-I PCM and adaptive OUT. Adaptive OUT without feedback is not, by itself, evidence of an incompatibility.
 - If a host capture never selects audio interface 1 alt 1 and has no endpoint `0x01` isochronous OUT transfers, the audio stream has not reached the firmware's DSP/I2S path. Do not diagnose this as an I2S packet-loss problem.
 - `rx_packets` is cumulative. `rx_delta` is the number of bytes received in the reporting interval; zero while no host stream is active is expected.
-- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user has since confirmed shared-mode playback on the current PID; older captures from PID `0x8100` remain historical and do not describe the current firmware.
+- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user confirmed shared-mode playback on the previous PID `0x8101`; current PID `0x8102` host behavior is still awaiting tests. Captures from PID `0x8100` are historical.
 - The USBPcap files include audio payload. Do not publish or share them publicly.
 
 ## User-Confirmed Product Requirements

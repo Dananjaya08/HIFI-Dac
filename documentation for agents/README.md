@@ -4,8 +4,8 @@
 Firmware dan companion app untuk **ESP32-S3 (N16R8)** sebagai **USB DAC + Real-Time Audio DSP** standalone menggunakan **ESP-IDF v6.1**.
 
 ### Target Specifications
-- **Current diagnostic profile**: UAC 2.0 Stereo **16-bit / 48 kHz**, adaptive OUT endpoint tanpa feedback, PID `0x8101`; bukan profil produk final.
-- **Product audio range (deferred)**: UAC 2.0 stereo dari minimum **16-bit / 44.1 kHz** sampai maksimum **24-bit / 96 kHz**. Common rates yang direncanakan: 44.1 / 48 / 88.2 / 96 kHz; setiap mode harus divalidasi lintas-host.
+- **Candidate diagnostic profile**: UAC 2.0 Stereo **16-bit / 44.1 dan 48 kHz**, adaptive OUT endpoint tanpa feedback, PID `0x8102`; playback pada host masih menunggu tes pengguna.
+- **Remaining product audio range (deferred)**: UAC 2.0 stereo sampai **24-bit / 96 kHz**; 88.2/96 kHz dan 24-bit belum diimplementasikan. Profil kandidat 16-bit/44.1 dan 48 kHz masih menunggu validasi host.
 - **DAC Output**: **PCM5102A** via I2S (`BCK=GPIO12`, `WS=GPIO13`, `DO=GPIO14`)
 - **DSP Engine (Core 1)**:
   - **15-Band Parametric EQ (PEQ)** per kanal; empat kontrol pengguna per band: filter, frequency, Q, dan gain (menggunakan `esp-dsp` Xtensa S3 PIE SIMD `dsps_biquad_f32_aes3`)
