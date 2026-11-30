@@ -87,6 +87,9 @@ Jangan flash profil diagnostik sebagai baseline. Jika diuji pada perangkat, apli
 
 ## Aturan Perubahan dan Pemulihan dengan Git
 
+- `main` adalah cabang stabil: pertahankan profil UAC2 packed 24-bit 44.1/48 kHz, PID `0x8104`; pekerjaan DSP, companion app, dan UI/UX OLED tetap dilakukan di sini.
+- Eksperimen 88.2/96 kHz hanya dilakukan di `exp/uac2-96k`. Sinkronkan perubahan stabil dari `main` ke cabang eksperimen secara berkala setelah memastikan worktree bersih.
+- Merge dari `exp/uac2-96k` ke `main` hanya setelah semua kriteria uji eksperimen terdokumentasi dan lulus, regresi profil stabil tidak ditemukan, serta perubahan ditinjau.
 - Sebelum mengubah firmware, periksa `git status`, diff, dan riwayat commit untuk memahami perubahan lokal serta menemukan versi stabil terakhir.
 - Buat checkpoint Git yang dapat dipulihkan sebelum perubahan berisiko, terutama perubahan USB descriptor, TinyUSB, task/audio pipeline, atau perubahan yang akan di-flash ke perangkat.
 - Jika perubahan menyebabkan regresi dan perlu rollback, gunakan Git untuk memulihkan hanya file terkait dari commit stabil yang telah diverifikasi. Jangan menulis ulang atau merekonstruksi kode versi lama secara manual.
