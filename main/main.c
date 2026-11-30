@@ -348,8 +348,8 @@ static void cdc_control_task(void *arg)
 //--------------------------------------------------------------------+
 // Core 1: Real-Time Audio & DSP Task
 //--------------------------------------------------------------------+
-static int32_t usb_audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / sizeof(int32_t)];
-static int32_t audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / sizeof(int32_t)];
+static uint8_t usb_audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ];
+static int32_t audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 3];
 
 static void audio_dsp_task(void *arg)
 {
@@ -388,18 +388,21 @@ static void audio_dsp_task(void *arg)
         }
 
         uint16_t avail = tud_audio_available();
-        if (avail >= 8) {
+        if (avail >= 6) {
             uint16_t to_read = avail;
             if (to_read > sizeof(usb_audio_buf)) {
                 to_read = sizeof(usb_audio_buf);
             }
-            to_read &= ~0x7;
+            to_read -= to_read % 6;
 
             uint16_t bytes_read = tud_audio_read(usb_audio_buf, to_read);
             if (bytes_read > 0) {
-                size_t num_frames = bytes_read / 8;
+                size_t num_frames = bytes_read / 6;
                 for (size_t i = 0; i < num_frames * 2; i++) {
-                    audio_buf[i] = usb_audio_buf[i] & 0xFFFFFF00;
+                    const uint8_t *p = &usb_audio_buf[i * 3];
+                    audio_buf[i] = (int32_t)(((uint32_t)p[0] << 8) |
+                                             ((uint32_t)p[1] << 16) |
+                                             ((uint32_t)p[2] << 24));
                 }
                 dsp_engine_process_i32(audio_buf, num_frames);
                 size_t written = 0;

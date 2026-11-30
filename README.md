@@ -4,8 +4,8 @@ Firmware for an ESP32-S3 USB DAC using a PCM5102A I2S DAC and real-time DSP.
 
 ## Current status
 
-- Candidate diagnostic USB profile: UAC2 stereo PCM24 in 32-bit slots, 44.1/48 kHz, adaptive isochronous OUT, PID `0x8103`; Windows/Android playback tests are pending.
-- Android and Windows playback and Windows volume control were verified on earlier firmware profiles, not this PID `0x8103` candidate.
+- Candidate diagnostic USB profile: UAC2 stereo packed PCM24, 44.1/48 kHz, adaptive isochronous OUT, PID `0x8104`; Windows/Android playback tests are pending.
+- Android and Windows playback and Windows volume control were verified on earlier firmware profiles, not this PID `0x8104` candidate.
 - Remaining product target: 16-bit/88.2 kHz through 24-bit/96 kHz is not implemented; the current 44.1/48 kHz candidate still needs host validation.
 
 ## Hardware connections
