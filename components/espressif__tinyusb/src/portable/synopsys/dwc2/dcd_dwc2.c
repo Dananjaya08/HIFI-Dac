@@ -80,6 +80,8 @@ typedef struct {
 } dcd_data_t;
 
 static dcd_data_t _dcd_data;
+static volatile uint32_t _diag_iso_out_drops;
+static volatile uint32_t _diag_incomplete_periodic_out;
 
 CFG_TUD_MEM_SECTION static struct {
   TUD_EPBUF_DEF(setup_packet, 8);
@@ -484,6 +486,8 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {
 
   // Enable required interrupts
   dwc2->gintmsk |= GINTMSK_OTGINT | GINTMSK_USBRST | GINTMSK_ENUMDNEM | GINTMSK_WUIM;
+  dwc2->gintsts = GINTSTS_ISOODRP | GINTSTS_PXFR_INCOMPISOOUT;
+  dwc2->gintmsk |= GINTMSK_ISOODRPM | GINTMSK_PXFRM_IISOOXFRM;
 
   // TX FIFO empty level for interrupt is complete empty
   uint32_t gahbcfg = dwc2->gahbcfg;
@@ -1176,6 +1180,16 @@ void dcd_int_handler(uint8_t rhport) {
     dwc2->gotgint = otg_int;
   }
 
+  if (gintsts & GINTSTS_ISOODRP) {
+    dwc2->gintsts = GINTSTS_ISOODRP;
+    __atomic_fetch_add(&_diag_iso_out_drops, 1, __ATOMIC_RELAXED);
+  }
+
+  if (gintsts & GINTSTS_PXFR_INCOMPISOOUT) {
+    dwc2->gintsts = GINTSTS_PXFR_INCOMPISOOUT;
+    __atomic_fetch_add(&_diag_incomplete_periodic_out, 1, __ATOMIC_RELAXED);
+  }
+
   if(gintsts & GINTSTS_SOF) {
     dwc2->gintsts = GINTSTS_SOF;
     dwc2->gintmsk |= GINTMSK_USBSUSPM;
@@ -1220,6 +1234,18 @@ void dcd_int_handler(uint8_t rhport) {
     dwc2->gintsts = GINTSTS_IISOIXFR;
     handle_incomplete_iso_in(rhport);
   }
+}
+
+uint32_t dcd_dwc2_diag_rx_fifo_words(uint8_t rhport) {
+  return DWC2_REG(rhport)->grxfsiz & GRXFSIZ_RXFD_Msk;
+}
+
+uint32_t dcd_dwc2_diag_take_iso_out_drops(void) {
+  return __atomic_exchange_n(&_diag_iso_out_drops, 0, __ATOMIC_RELAXED);
+}
+
+uint32_t dcd_dwc2_diag_take_incomplete_periodic_out(void) {
+  return __atomic_exchange_n(&_diag_incomplete_periodic_out, 0, __ATOMIC_RELAXED);
 }
 
 #if CFG_TUD_TEST_MODE

@@ -89,6 +89,11 @@ esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
     return ESP_OK;
 }
 
+uint32_t i2s_audio_get_rate(void)
+{
+    return current_rate;
+}
+
 esp_err_t i2s_audio_write(const void *src, size_t size, size_t *bytes_written, uint32_t timeout_ms)
 {
     if (!tx_handle) {

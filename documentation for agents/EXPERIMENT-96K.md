@@ -128,3 +128,52 @@ criterion is met.
   at 88.2 kHz.
 - Windows/Android playback and CDC host tests: **menunggu tes pengguna**.
   The serial clock-change observation is not host playback validation.
+
+### Diagnostic counters for intermittent crackle (2026-11-30)
+
+- Added five-second audio-task status counters only; no gain, DSP, descriptor,
+  PID, I2S data path, or audio scheduling behavior was intentionally changed.
+  The status includes USB audio FIFO minimum/maximum occupancy, underrun loops,
+  overwriteable-FIFO overrun packets, I2S write errors/timeouts/short writes,
+  DSP average/maximum execution time and the corresponding maximum block
+  duration, host and active I2S rates, applied sample-rate switches since boot,
+  Feature Unit volume/mute SET_CUR counts, maximum gap between non-empty reads,
+  and DWC2 isochronous OUT status counters. The USB task only increments
+  request counts; it does not log each Feature Unit request. ISR paths only
+  increment counters and do not log.
+- FIFO overrun counts a received packet when the audio FIFO has less remaining
+  space than that packet before insertion. The TinyUSB audio FIFO is
+  overwriteable, so this indicates that queued samples may be overwritten.
+  `underrun` counts audio-task iterations while streaming with less than one
+  packed stereo frame available, plus a read that returns zero; it is an
+  iteration count, not a direct count of audible glitches.
+- `iso_out_drop` counts `GINTSTS.ISOODRP`; `iso_incomplete` counts
+  `GINTSTS.PXFR_INCOMPISOOUT`. Both flags are cleared and counted in the DWC2
+  interrupt handler. `GRXFSIZ` is read by the audio task after the device is
+  mounted/configured.
+- New status line format:
+
+  ```text
+  Audio status: stream=<0|1> host_sr=<Hz> i2s_sr=<Hz> sr_switches=<since boot> rx_packets=<total> rx_delta=<bytes>B/5s fifo=<min>..<max>/<capacity>B underrun=<loops> fifo_overrun=<packets> i2s_err=<count> i2s_timeout=<count> i2s_short=<count> dsp_avg/max=<us>/<us> dsp_max_block=<us> fu_SET_CUR(vol/mute)=<counts>/<counts> read_gap_max=<us> iso_out_drop=<count> iso_incomplete=<count>
+  ```
+
+- Normal UAC2+CDC build succeeded with ESP-IDF v6.1. Flash to COM5 succeeded
+  and esptool verified the application hash. Boot was normal; the serial log
+  reported `USB configured: GRXFSIZ=181 words`, matching the expected RX FIFO
+  allocation for the 540-byte profile.
+- The connected host selected 88.2 kHz. After the partial startup interval,
+  three consecutive five-second intervals reported the expected
+  `rx_delta=2,646,000B/5s`; `host_sr` and `i2s_sr` both read 88200 Hz.
+  Observed intervals included `fifo=0..4320/4320B`, `fifo_overrun=10` then
+  `11`, `i2s_err=0`, `i2s_timeout=0`, `i2s_short=0`, and maximum read gaps
+  around 18-19 ms. The largest measured DSP execution was about 0.41 ms; its
+  corresponding queued block duration was about 8.16 ms. `iso_out_drop` was
+  zero; `iso_incomplete` was 392 in the first stream-start interval and zero
+  in the following intervals. The first interval recorded two volume SET_CUR
+  requests and no mute SET_CUR requests; no controlled Windows slider-drag
+  test was performed during this capture.
+- This capture is evidence of FIFO saturation/overrun and read scheduling
+  gaps during the 88.2 kHz stream, but does not establish the cause of the
+  reported crackle. The 44.1/48 kHz rates and the Windows volume-slider
+  interaction still need separate captures. Playback quality and host tests:
+  **menunggu tes pengguna**.

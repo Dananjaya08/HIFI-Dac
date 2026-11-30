@@ -209,6 +209,7 @@ bool tud_audio_n_mounted(uint8_t func_id);
 #if CFG_TUD_AUDIO_ENABLE_EP_OUT
 uint16_t   tud_audio_n_available       (uint8_t func_id);
 uint16_t   tud_audio_n_read            (uint8_t func_id, void* buffer, uint16_t bufsize);
+uint32_t   tud_audio_n_take_rx_fifo_overruns(uint8_t func_id);
 bool       tud_audio_n_clear_ep_out_ff (uint8_t func_id);
 tu_fifo_t* tud_audio_n_get_ep_out_ff   (uint8_t func_id);
 #endif

@@ -292,6 +292,7 @@ typedef struct
   // Buffer for control requests
   uint8_t *ctrl_buf;
   uint8_t ctrl_buf_sz;
+  volatile uint32_t rx_fifo_overruns;
 
 // EP Transfer buffers and FIFOs
 #if CFG_TUD_AUDIO_ENABLE_EP_OUT
@@ -500,6 +501,11 @@ uint16_t tud_audio_n_read(uint8_t func_id, void *buffer, uint16_t bufsize) {
   return tu_fifo_read_n(&_audiod_fct[func_id].ep_out_ff, buffer, bufsize);
 }
 
+uint32_t tud_audio_n_take_rx_fifo_overruns(uint8_t func_id) {
+  TU_VERIFY(func_id < CFG_TUD_AUDIO, 0);
+  return __atomic_exchange_n(&_audiod_fct[func_id].rx_fifo_overruns, 0, __ATOMIC_RELAXED);
+}
+
 bool tud_audio_n_clear_ep_out_ff(uint8_t func_id) {
   TU_VERIFY(func_id < CFG_TUD_AUDIO && _audiod_fct[func_id].p_desc != NULL);
   return tu_fifo_clear(&_audiod_fct[func_id].ep_out_ff);
@@ -517,7 +523,12 @@ static bool audiod_rx_xfer_isr(uint8_t rhport, audiod_function_t* audio, uint16_
 
   #if USE_LINEAR_BUFFER_RX
   // Data currently is in linear buffer, copy into EP OUT FIFO
-  TU_VERIFY(tu_fifo_write_n(&audio->ep_out_ff, audio->lin_buf_out, n_bytes_received));
+  uint16_t remaining = tu_fifo_remaining(&audio->ep_out_ff);
+  uint16_t bytes_written = tu_fifo_write_n(&audio->ep_out_ff, audio->lin_buf_out, n_bytes_received);
+  if (remaining < n_bytes_received || bytes_written < n_bytes_received) {
+    __atomic_fetch_add(&audio->rx_fifo_overruns, 1, __ATOMIC_RELAXED);
+  }
+  TU_VERIFY(bytes_written);
 
   // Schedule for next receive
   TU_VERIFY(usbd_edpt_xfer(rhport, audio->ep_out, audio->lin_buf_out, audio->ep_out_sz), false);
