@@ -16,10 +16,10 @@
 ## 2. Audio & DSP Signal Chain (Core 1)
 
 ```
-USB UAC2 RX (16-bit PCM, 48 kHz, interleaved L/R; current test profile)
+USB UAC2 RX (24-bit PCM in 32-bit slots, interleaved L/R; current candidate: 44.1/48 kHz)
    │
    ▼
-Convert signed 16-bit PCM to Q31/int32 (left-aligned)
+Keep the left-justified 24-bit samples in Q31/int32 form
    │
    ▼
 [1] De-interleave & Normalize -> float32 L[N], R[N] (-1.0 .. +1.0)
@@ -55,12 +55,12 @@ I2S DMA TX -> PCM5102A (GPIO 12/13/14)
 ## 3. USB Audio Interface (Current Diagnostic Profile)
 
 - USB composite device: UAC2 audio control on interface 0, audio streaming on interface 1, and CDC-ACM control/data on interfaces 2–3.
-- Candidate diagnostic USB PID: `0x8102` (VID:PID `303A:8102`); serial remains `S3DAC-0001`.
-- Streaming interface 1 alt 0 is idle and has no audio endpoint. Alt 1 exposes one adaptive isochronous OUT endpoint (`0x01`) carrying stereo PCM16 at 44.1 or 48 kHz; no feedback endpoint is used.
-- USB PCM16 samples are converted to Q31 before DSP. I2S remains stereo 32-bit slots; the USB bit depth does not change the I2S slot width.
+- Candidate diagnostic USB PID: `0x8103` (VID:PID `303A:8103`); serial remains `S3DAC-0001`.
+- Streaming interface 1 alt 0 is idle and has no audio endpoint. Alt 1 exposes one adaptive isochronous OUT endpoint (`0x01`) carrying stereo PCM24 in 4-byte slots at 44.1 or 48 kHz; no feedback endpoint is used.
+- USB's left-justified PCM24 samples are retained in int32/Q31 form before DSP. I2S remains stereo 32-bit slots.
 - Host must select audio interface 1 alt 1 and send endpoint `0x01` data before the DSP/I2S path can produce audio. A capture with no such selection is a host/shared-endpoint startup failure, not evidence that the I2S writer received and lost audio.
 - Windows may expose a 32-bit-float shared-engine mix format while the USB endpoint carries PCM16. These are different layers; the Windows audio engine normally converts between them.
-- This is a diagnostic profile, not the final 24-bit/multi-rate product profile. PID `0x8102` was built, flashed, and booted; Windows/Android playback and repeated rate switching are still awaiting user tests. The previous PID `0x8101` firmware had user-confirmed Windows shared playback and volume control. See [PROGRESS.md](./PROGRESS.md) for the test history.
+- This is a diagnostic profile, not the final multi-rate product profile. PID `0x8103` was built, flashed, and booted; Windows/Android playback and rate switching are still awaiting user tests. See [PROGRESS.md](./PROGRESS.md) for the test history.
 
 ## 4. Product Requirements and Priorities
 

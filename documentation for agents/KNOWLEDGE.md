@@ -2,15 +2,15 @@
 
 This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md](./PROGRESS.md) for chronological experiments and [ARCHITECTURE.md](./ARCHITECTURE.md) for the current design.
 
-## Verified Firmware Baseline
+## Current Firmware Candidate
 
-- Candidate diagnostic USB profile: UAC2 Type-I stereo PCM, 16-bit/44.1 and 48 kHz, adaptive isochronous OUT, no feedback endpoint.
-- Candidate device PID is `0x8102` (VID:PID `303A:8102`); serial remains `S3DAC-0001`.
+- Candidate diagnostic USB profile: UAC2 Type-I stereo PCM24 in 4-byte slots, 44.1/48 kHz, adaptive isochronous OUT, no feedback endpoint. Host validation is pending.
+- Candidate device PID is `0x8103` (VID:PID `303A:8103`); serial remains `S3DAC-0001`.
 - UAC2 audio control is interface 0. Audio streaming is interface 1: alt 0 is idle; alt 1 uses OUT endpoint `0x01`. CDC-ACM occupies interfaces 2-3.
 - The board has separate USB paths: native USB OTG on GPIO 19/20 carries the DAC's UAC2 + CDC composite device; UART0 on GPIO 43/44 goes through the board's CH343 USB-to-UART bridge for console and flashing. The current `sdkconfig` selects UART console at 115200 baud and does not enable the USB CDC console, so ESP-IDF logs are expected on the CH343 serial port.
-- Received USB PCM16 is converted to Q31 before DSP. The I2S output remains stereo 32-bit slots to the PCM5102A on GPIO 12/13/14.
+- Received USB PCM24 is left-justified in 32-bit slots and passed through as int32/Q31 to DSP. The I2S output remains stereo 32-bit slots to the PCM5102A on GPIO 12/13/14.
 - UAC2 master and channel volume/mute controls are applied as effective L/R gains; each channel's dB gain is the master value plus its channel value, with -90 dB as silence.
-- The candidate was built and flashed to COM5 with hash verification and booted normally. Host playback and repeated sample-rate switching are not yet validated; preserve the prior PID `0x8101` checkpoint as the last host-tested baseline.
+- Endpoint maximum is 392 bytes (`48,000 Hz × 4 bytes × 2 channels`, including one-frame headroom); the software OUT buffer is 3,136 bytes. The build, COM5 flash, and hash verification succeeded; boot was normal at 48 kHz. Host playback and rate switching at PID `0x8103` are not yet validated; earlier PID `0x8101` is the last profile with user-confirmed Windows shared playback and volume control.
 
 ## Host Compatibility Evidence
 
@@ -28,16 +28,16 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - USBPcap `usbpcap/cap3 .pcapng` (2026-11-30) captured the UAC2-only diagnostic device (`303A:8100`, 145-byte configuration, two UAC interfaces and no CDC) through plug-in, selection, shared playback attempt, exclusive toggle, and unplug. Enumeration and all 118 observed control-transfer URBs succeeded. Before about 27.636 seconds after the DAC's first packet, the host did not select audio interface 1 alt 1 and sent no audio isochronous OUT. It then selected alt 1; from 27.673 to 35.697 seconds, 804 isochronous OUT URBs were submitted on endpoint `0x01`, with 802 successful completions and two `0xC0010000` cancellations during teardown. The following alt-setting transitions shut the stream down. Given the user's action order, the single audio burst most likely corresponds to the exclusive-mode phase; USBPcap itself does not label WASAPI shared versus exclusive. This confirms that removing CDC did not make the earlier shared attempt start a stream, while a later phase did start one.
 - After changing the firmware PID from `0x8100` to `0x8101` (VID:PID `303A:8101`), the user confirmed audio playback through the DAC in Windows shared mode without exclusive mode. After the per-channel gain fix, the user also confirmed the Windows volume control works. No post-change USBPcap or serial RX log is available, so these are user-confirmed results without independent USB-level verification; the PID result is consistent with, but does not prove, the stale-endpoint-cache hypothesis.
 - The exclusive capture contains audio isochronous OUT transfers. An inspected completion reported 10 packets and `iso_error_count=0`.
-- Windows' registered DAC endpoint returned a shared-engine mix format of WAVEFORMATEXTENSIBLE stereo 48 kHz, 32-bit IEEE float. This is the Windows mix format, not the USB wire format; the USB diagnostic stream remains PCM16/48 kHz.
+- Windows' registered DAC endpoint returned a shared-engine mix format of WAVEFORMATEXTENSIBLE stereo 48 kHz, 32-bit IEEE float. This is the Windows mix format, not the USB wire format; the USB stream at the time was PCM16/48 kHz.
 - A read-only snapshot showed Realtek as the Windows Console and Multimedia default endpoint. The user reports selecting PCM5102A for playback; the snapshot does not prove which endpoint a particular app used at capture time. A system-output USB capture has not yet been collected.
-- Windows' friendly endpoint name has appeared as `PCM5102A 24bit/96kHz Out`, while the current USB descriptor string is `PCM5102A 16bit/48kHz Test`. Do not infer the active USB capabilities from a possibly cached Windows friendly name.
+- Windows' friendly endpoint name has appeared as `PCM5102A 24bit/96kHz Out`, while earlier USB descriptor strings reflected older test profiles. The current candidate descriptor string is `PCM5102A 24bit 44.1/48kHz Test`. Do not infer active USB capabilities from a possibly cached Windows friendly name.
 
 ## Interpretation Rules
 
 - Windows' Microsoft UAC2 driver documents support for Type-I PCM and adaptive OUT. Adaptive OUT without feedback is not, by itself, evidence of an incompatibility.
 - If a host capture never selects audio interface 1 alt 1 and has no endpoint `0x01` isochronous OUT transfers, the audio stream has not reached the firmware's DSP/I2S path. Do not diagnose this as an I2S packet-loss problem.
 - `rx_packets` is cumulative. `rx_delta` is the number of bytes received in the reporting interval; zero while no host stream is active is expected.
-- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user confirmed shared-mode playback on the previous PID `0x8101`; current PID `0x8102` host behavior is still awaiting tests. Captures from PID `0x8100` are historical.
+- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user confirmed shared-mode playback on the previous PID `0x8101`; current PID `0x8103` host behavior is still awaiting tests. Captures from PID `0x8100` are historical.
 - The USBPcap files include audio payload. Do not publish or share them publicly.
 
 ## User-Confirmed Product Requirements
@@ -50,10 +50,17 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 ## Decisions and Deferred Work
 
-- Keep the working 16-bit/48 kHz adaptive profile and PID `0x8101`; the user confirms shared playback and Windows volume control work. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
+- Keep the candidate PCM24-in-32-bit-slot 44.1/48 kHz adaptive profile and PID `0x8103` unchanged during host testing. The last user-confirmed Windows shared playback and volume control were on the earlier PID `0x8101` profile. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
 - Do not install a vendor driver; the Microsoft inbox UAC2 driver is already bound.
 - Do not change descriptors speculatively. The PID experiment is consistent with stale Windows endpoint state, but does not prove the mechanism; collect a post-change USBPcap or serial RX log if further verification is needed.
 - Earlier explicit-feedback experiments did not deliver audio on Android; custom UAC1 work caused enumeration/UI failures. See [PROGRESS.md](./PROGRESS.md) for the detailed history.
+
+## Known Issue: Android Volume Indication (Low Priority, Undiagnosed)
+
+- The user reports that with Android volume at 100%, the OLED's effective volume indication remains around -15 dB. Windows volume indication behaved normally on its tested profile. The Android route is unknown: system mixer versus bypass has not been determined.
+- Possible hypotheses only, not established causes: Android writes both master and per-channel volume controls that firmware adds; Android maps 100% to a value below 0 dB; or a value from a previous host remains.
+- The user considers this non-blocking and compensates with +6 dB preamp. Preamp is stored in the preset and applies to all hosts, so Windows at a 0 dB host slider may reach the existing soft limiter.
+- If diagnosis becomes necessary, log Feature Unit SET/GET volume and mute requests with channel number and value for Android system mixer, Android bypass, and Windows. Do not change behavior before collecting those traces.
 
 ## Reference Repository Findings
 
