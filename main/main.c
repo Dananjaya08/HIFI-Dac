@@ -21,7 +21,7 @@
 static const char *TAG = "usb_dac";
 
 // Supported sample rates (UAC2)
-static const uint32_t sample_rates[] = {44100, 48000};
+static const uint32_t sample_rates[] = {44100, 48000, 88200};
 #define N_SAMPLE_RATES TU_ARRAY_SIZE(sample_rates)
 
 static uint32_t current_sample_rate = 48000;

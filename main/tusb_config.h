@@ -55,7 +55,7 @@ extern "C" {
 
 //------------- AUDIO -------------//
 #define CFG_TUD_AUDIO_FUNC_1_DESC_LEN                  TUD_AUDIO_SPEAKER_STEREO_ADAPTIVE_DESC_LEN
-#define CFG_TUD_AUDIO_FUNC_1_MAX_SAMPLE_RATE           48000
+#define CFG_TUD_AUDIO_FUNC_1_MAX_SAMPLE_RATE           88200
 #define CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX             2
 #define CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_RX     3
 #define CFG_TUD_AUDIO_FUNC_1_RESOLUTION_RX             24

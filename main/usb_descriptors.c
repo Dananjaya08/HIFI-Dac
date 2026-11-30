@@ -3,7 +3,7 @@
 #include "usb_descriptors.h"
 
 #define USB_VID   0x303A  // Espressif VID
-#define USB_PID   0x8104  // Custom PID for ESP32-S3 USB DAC + DSP
+#define USB_PID   0x8200  // Experimental 88.2 kHz profile
 
 //--------------------------------------------------------------------+
 // Device Descriptor
@@ -53,7 +53,7 @@ uint8_t const *tud_descriptor_device_cb(void)
 uint8_t const desc_configuration[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0x00, 250),
 
-    // Experimental UAC 2.0 44.1/48 kHz, packed 24-bit adaptive speaker profile
+    // Experimental UAC 2.0 44.1/48/88.2 kHz, packed 24-bit adaptive speaker profile
     TUD_AUDIO_SPEAKER_STEREO_ADAPTIVE_DESCRIPTOR(
         ITF_NUM_AUDIO_CONTROL,
         4,
@@ -83,8 +83,8 @@ char const *string_desc_arr[] = {
     "ESP32-S3 Audio",                 // 1: Manufacturer
     "ESP32-S3 Hi-Res USB DAC",        // 2: Product
     "S3DAC-0001",                     // 3: Serial
-    "PCM5102A 24bit packed 44.1/48kHz Test", // 4: Audio Interface
-    "DAC DSP Control Port",           // 5: CDC Control Interface
+    "EXP PCM5102A packed PCM24 44.1/48/88.2 kHz", // 4: Audio Interface
+    "EXP DAC DSP Control Port",       // 5: CDC Control Interface
 };
 
 static uint16_t _desc_str[64 + 1];

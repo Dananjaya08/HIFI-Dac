@@ -1,0 +1,144 @@
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -59,9 +59,18 @@
+ #define XFER_CTL_BASE(_ep, _dir) (&xfer_status[_ep][_dir])
+ 
+ typedef struct {
++  uint16_t largest;
++  uint16_t bulk;
++  uint16_t periodic[2];
++  uint16_t periodic_sum;
++} dfifo_rx_t;
++
++typedef struct {
+   // EP0 transfers are limited to 1 packet - larger sizes has to be split
+   uint16_t ep0_pending[2];  // Index determines direction as tusb_dir_t type
+   uint16_t dfifo_top;      // top free location in DFIFO in words
++  dfifo_rx_t rx;
++  uint16_t rx_periodic;
+ 
+   // Number of IN endpoints active
+   uint8_t allocated_epin_count;
+@@ -142,7 +151,8 @@
+       - Buffer mode: 1 word per endpoint direction
+       - Scatter/Gather DMA: 4 words per endpoint direction
+   - TX FIFO: one fifo for each IN endpoint. Size is dynamic depending on packet size, starting from top with EP0 IN.
+-  - Shared RX FIFO: a shared fifo for all OUT endpoints. Typically, can hold up to 2 packets of the largest EP size.
++  - Shared RX FIFO: holds the largest packet, the 2 largest bulk/periodic packets,
++    and (for high-speed slave mode) one packet of each periodic endpoint.
+ 
+   We allocated TX FIFO from top to bottom (using top pointer), this to allow the RX FIFO to grow dynamically which is
+   possible since the free space is located between the RX and TX FIFOs.
+@@ -169,17 +179,27 @@
+   - All EP OUT shared a unique OUT FIFO which uses (for Slave or Buffer DMA, Scatt/Gather DMA use different formula):
+     - 13 for setup packets + control words (up to 3 setup packets).
+     - 1 for global NAK (not required/used here).
+-    - Largest-EPsize/4 + 1. (FS: 64 bytes, HS: 512 bytes). Recommended is  "2 x (Largest-EPsize/4 + 1)"
+-    - 2 for each used OUT endpoint
+-
+-    Therefore GRXFSIZ = 13 + 1 + 2 x (Largest-EPsize/4 + 1) + 2 x EPOUTnum
++    - Largest packet, or the 2 largest packets from {bulk, bulk, periodic endpoints}, plus one word each.
++    - In high-speed slave mode, the sum of (packet + 1) for periodic OUT endpoints.
++    - 2 for each OUT endpoint in the controller configuration
+ */
+ 
+-TU_ATTR_ALWAYS_INLINE static inline uint16_t calc_device_grxfsiz(uint16_t largest_ep_size, uint8_t ep_count) {
+-  return 13 + 1 + 2 * ((largest_ep_size / 4) + 1) + 2 * ep_count;
+-}
+-
+-static bool dfifo_alloc(uint8_t rhport, uint8_t ep_addr, uint16_t packet_size) {
++static uint16_t calc_device_grxfsiz(const dfifo_rx_t* rx, uint8_t ep_count, bool sum_periodic) {
++  uint16_t p1 = rx->bulk;
++  uint16_t p2 = rx->bulk;
++  if (rx->periodic[0] > rx->bulk) {
++    p1 = rx->periodic[0];
++    p2 = tu_max16(rx->bulk, rx->periodic[1]);
++  }
++  const uint16_t pair = (uint16_t)((p1 != 0 ? p1 + 1 : 0) + (p2 != 0 ? p2 + 1 : 0));
++  uint16_t packet_words = tu_max16((uint16_t)(rx->largest + 1), pair);
++  if (sum_periodic) {
++    packet_words = tu_max16(packet_words, rx->periodic_sum);
++  }
++  return (uint16_t)(13 + 1 + packet_words + 2 * ep_count);
++}
++
++static bool dfifo_alloc(uint8_t rhport, uint8_t ep_addr, uint16_t packet_size, uint8_t xfer_type) {
+   dwc2_regs_t* dwc2 = DWC2_REG(rhport);
+   const dwc2_controller_t* dwc2_controller = &_dwc2_controller[rhport];
+   const uint8_t ep_count = dwc2_controller->ep_count;
+@@ -191,12 +211,34 @@
+   uint16_t fifo_size = tu_div_ceil(packet_size, 4);
+   if (dir == TUSB_DIR_OUT) {
+     // Calculate required size of RX FIFO
+-    const uint16_t new_sz = calc_device_grxfsiz(4 * fifo_size, ep_count);
++    dfifo_rx_t rx = _dcd_data.rx;
++    rx.largest = tu_max16(rx.largest, fifo_size);
++    if (xfer_type == TUSB_XFER_BULK) {
++      rx.bulk = tu_max16(rx.bulk, fifo_size);
++    } else if (xfer_type == TUSB_XFER_ISOCHRONOUS || xfer_type == TUSB_XFER_INTERRUPT) {
++      if (!tu_bit_test(_dcd_data.rx_periodic, epnum)) {
++        rx.periodic_sum = (uint16_t)(rx.periodic_sum + fifo_size + 1);
++      }
++      if (fifo_size > rx.periodic[0]) {
++        rx.periodic[1] = rx.periodic[0];
++        rx.periodic[0] = fifo_size;
++      } else if (fifo_size > rx.periodic[1]) {
++        rx.periodic[1] = fifo_size;
++      }
++    }
++
++    const dwc2_dsts_t dsts = {.value = dwc2->dsts};
++    const bool sum_periodic = !dma_device_enabled(dwc2) && dsts.enum_speed == DCFG_SPEED_HIGH;
++    const uint16_t new_sz = calc_device_grxfsiz(&rx, ep_count, sum_periodic);
+ 
+     // If size_rx needs to be extended check if there is enough free space
+     if (dwc2->grxfsiz < new_sz) {
+       TU_ASSERT(new_sz <= _dcd_data.dfifo_top);
+       dwc2->grxfsiz = new_sz; // Enlarge RX FIFO
++    }
++    _dcd_data.rx = rx;
++    if (xfer_type == TUSB_XFER_ISOCHRONOUS || xfer_type == TUSB_XFER_INTERRUPT) {
++      _dcd_data.rx_periodic |= (uint16_t)TU_BIT(epnum);
+     }
+   } else {
+     // Check IN endpoints concurrently active limit
+@@ -230,7 +272,10 @@
+ static void dfifo_device_init(uint8_t rhport) {
+   const dwc2_controller_t* dwc2_controller = &_dwc2_controller[rhport];
+   dwc2_regs_t* dwc2 = DWC2_REG(rhport);
+-  dwc2->grxfsiz = calc_device_grxfsiz(CFG_TUD_ENDPOINT0_SIZE, dwc2_controller->ep_count);
++  tu_memclr(&_dcd_data.rx, sizeof(_dcd_data.rx));
++  _dcd_data.rx.largest = CFG_TUD_ENDPOINT0_SIZE / 4;
++  _dcd_data.rx_periodic = 0;
++  dwc2->grxfsiz = calc_device_grxfsiz(&_dcd_data.rx, dwc2_controller->ep_count, false);
+ 
+   // Scatter/Gather DMA mode is not yet supported. Buffer DMA only need 1 words per endpoint direction
+   const bool is_dma = dma_device_enabled(dwc2);
+@@ -241,7 +286,7 @@
+   dwc2->gdfifocfg = (_dcd_data.dfifo_top << GDFIFOCFG_EPINFOBASE_SHIFT) | _dcd_data.dfifo_top;
+ 
+   // Allocate FIFO for EP0 IN
+-  dfifo_alloc(rhport, 0x80, CFG_TUD_ENDPOINT0_SIZE);
++  dfifo_alloc(rhport, 0x80, CFG_TUD_ENDPOINT0_SIZE, TUSB_XFER_CONTROL);
+ }
+ 
+ 
+@@ -538,7 +583,8 @@
+  *------------------------------------------------------------------*/
+ 
+ bool dcd_edpt_open(uint8_t rhport, tusb_desc_endpoint_t const* desc_edpt) {
+-  TU_ASSERT(dfifo_alloc(rhport, desc_edpt->bEndpointAddress, tu_edpt_packet_size(desc_edpt)));
++  TU_ASSERT(dfifo_alloc(rhport, desc_edpt->bEndpointAddress, tu_edpt_packet_size(desc_edpt),
++                        desc_edpt->bmAttributes.xfer));
+   edpt_activate(rhport, desc_edpt);
+   return true;
+ }
+@@ -573,7 +619,7 @@
+ }
+ 
+ bool dcd_edpt_iso_alloc(uint8_t rhport, uint8_t ep_addr, uint16_t largest_packet_size) {
+-  TU_ASSERT(dfifo_alloc(rhport, ep_addr, largest_packet_size));
++  TU_ASSERT(dfifo_alloc(rhport, ep_addr, largest_packet_size, TUSB_XFER_ISOCHRONOUS));
+   return true;
+ }
+ 
