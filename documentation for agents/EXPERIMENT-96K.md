@@ -27,10 +27,20 @@ CDC bulk IN: 16). The table totals RX plus TX; packet sizes are rounded up to
 | 540 bytes (estimated 88.2 kHz) | 300 | 34 | 334 |
 | 582 bytes (estimated 96 kHz) | 322 | 34 | 356 |
 
+The 192-byte row is only a comparison for a packet without one-frame
+headroom; it does not represent a tested profile. The actual stage-1 PCM16
+packet was 196 bytes (49 frames × 4 bytes), requiring 128 RX + 34 TX = 162
+words. The stable packed-PCM24 profile uses 294 bytes (49 frames × 6 bytes),
+as shown above.
+
 The 88.2/96 kHz estimates exceed 256 words. FIFO capacity is a risk
 hypothesis, not a confirmed cause of host compatibility problems. Verify
 against the exact component source and runtime behavior before drawing
 conclusions.
+
+TinyUSB releases 0.20.0 and 0.21.0 still use the older FIFO sizing formula;
+the more space-efficient formula is present on master. This does not by itself
+establish that master resolves the observed behavior.
 
 ## Options to Investigate
 
