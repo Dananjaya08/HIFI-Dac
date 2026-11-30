@@ -4,17 +4,19 @@
 #include "freertos/FreeRTOS.h"
 
 static const char *TAG = "i2s_audio";
+#define I2S_DMA_DESC_NUM 8
+#define I2S_DMA_FRAME_NUM 256
 static i2s_chan_handle_t tx_handle = NULL;
 static uint32_t current_rate = 48000;
 static bool tx_enabled = false;
 
 esp_err_t i2s_audio_init(uint32_t sample_rate)
 {
-    current_rate = sample_rate;
+    __atomic_store_n(&current_rate, sample_rate, __ATOMIC_RELAXED);
 
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    chan_cfg.dma_desc_num = 8;
-    chan_cfg.dma_frame_num = 256;
+    chan_cfg.dma_desc_num = I2S_DMA_DESC_NUM;
+    chan_cfg.dma_frame_num = I2S_DMA_FRAME_NUM;
     chan_cfg.auto_clear = true;
 
     ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &tx_handle, NULL));
@@ -42,6 +44,11 @@ esp_err_t i2s_audio_init(uint32_t sample_rate)
 
     ESP_LOGI(TAG, "I2S initialized @ %lu Hz (32-bit stereo), BCK=%d WS=%d DO=%d",
              (unsigned long)sample_rate, I2S_PIN_BCK, I2S_PIN_WS, I2S_PIN_DO);
+    ESP_LOGI(TAG, "I2S DMA depth: %u x %u = %u stereo frames (%.2f ms @ %lu Hz)",
+             I2S_DMA_DESC_NUM, I2S_DMA_FRAME_NUM,
+             I2S_DMA_DESC_NUM * I2S_DMA_FRAME_NUM,
+             1000.0f * I2S_DMA_DESC_NUM * I2S_DMA_FRAME_NUM / sample_rate,
+             (unsigned long)sample_rate);
     return ESP_OK;
 }
 
@@ -53,12 +60,13 @@ esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
     if (sample_rate == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (sample_rate == current_rate && tx_enabled) {
+    uint32_t active_rate = i2s_audio_get_rate();
+    if (sample_rate == active_rate && tx_enabled) {
         return ESP_OK;
     }
 
     ESP_LOGI(TAG, "Switching I2S sample rate: %lu -> %lu Hz",
-             (unsigned long)current_rate, (unsigned long)sample_rate);
+             (unsigned long)active_rate, (unsigned long)sample_rate);
 
     esp_err_t err;
     if (tx_enabled) {
@@ -70,14 +78,14 @@ esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
         tx_enabled = false;
     }
 
-    if (sample_rate != current_rate) {
+    if (sample_rate != active_rate) {
         i2s_std_clk_config_t clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate);
         err = i2s_channel_reconfig_std_clock(tx_handle, &clk_cfg);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to reconfigure I2S clock: %s", esp_err_to_name(err));
             return err;
         }
-        current_rate = sample_rate;
+        __atomic_store_n(&current_rate, sample_rate, __ATOMIC_RELAXED);
     }
 
     err = i2s_channel_enable(tx_handle);
@@ -91,7 +99,7 @@ esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
 
 uint32_t i2s_audio_get_rate(void)
 {
-    return current_rate;
+    return __atomic_load_n(&current_rate, __ATOMIC_RELAXED);
 }
 
 esp_err_t i2s_audio_write(const void *src, size_t size, size_t *bytes_written, uint32_t timeout_ms)
