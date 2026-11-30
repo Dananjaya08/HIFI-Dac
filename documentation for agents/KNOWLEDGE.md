@@ -2,15 +2,15 @@
 
 This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md](./PROGRESS.md) for chronological experiments and [ARCHITECTURE.md](./ARCHITECTURE.md) for the current design.
 
-## Current Firmware Candidate
+## Current Stable Firmware Profile
 
-- Candidate diagnostic USB profile: UAC2 Type-I stereo packed PCM24, 3-byte subslots, 44.1/48 kHz, adaptive isochronous OUT, no feedback endpoint. Host validation is pending.
-- Candidate device PID is `0x8104` (VID:PID `303A:8104`); serial remains `S3DAC-0001`.
+- Stable USB profile: UAC2 Type-I stereo packed PCM24, 3-byte subslots, 44.1/48 kHz, adaptive isochronous OUT, no feedback endpoint, with CDC active. The user reports successful Windows shared/exclusive and Android playback, plus repeated rate switching.
+- Stable device PID is `0x8104` (VID:PID `303A:8104`); serial remains `S3DAC-0001`.
 - UAC2 audio control is interface 0. Audio streaming is interface 1: alt 0 is idle; alt 1 uses OUT endpoint `0x01`. CDC-ACM occupies interfaces 2-3.
 - The board has separate USB paths: native USB OTG on GPIO 19/20 carries the DAC's UAC2 + CDC composite device; UART0 on GPIO 43/44 goes through the board's CH343 USB-to-UART bridge for console and flashing. The current `sdkconfig` selects UART console at 115200 baud and does not enable the USB CDC console, so ESP-IDF logs are expected on the CH343 serial port.
 - Received USB packed PCM24 is assembled little-endian into left-justified int32/Q31 samples for DSP. The I2S output remains stereo 32-bit slots to the PCM5102A on GPIO 12/13/14.
 - UAC2 master and channel volume/mute controls are applied as effective L/R gains; each channel's dB gain is the master value plus its channel value, with -90 dB as silence.
-- Endpoint maximum is 294 bytes (`49` full-speed frames including one-frame headroom × 6 bytes per stereo frame); the software OUT buffer is 2,352 bytes, with room for 784 int32 samples. Host playback and rate switching at PID `0x8104` are pending user tests; earlier PID `0x8101` is the last profile with user-confirmed Windows shared playback and volume control.
+- Endpoint maximum is 294 bytes (`49` full-speed frames including one-frame headroom × 6 bytes per stereo frame); the software OUT buffer is 2,352 bytes, with room for 784 int32 samples.
 
 ## Host Compatibility Evidence
 
@@ -19,6 +19,7 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - Android's system mixer played Instagram audio through the DAC with the baseline firmware.
 - Serial logs showed `alt=1`, `streaming=1`, 48 kHz, and `rx_delta=960000` bytes per 5 seconds (192,000 bytes/second), matching stereo PCM16 at 48 kHz.
 - Short `alt=0` transitions occurred while Instagram playback changed or stopped; streaming resumed. Treat the RX byte delta, not `streaming=1` alone, as evidence that audio data arrived.
+- On the stable packed-PCM24 PID `0x8104` profile, the user reports Android playback works normally. At maximum phone volume, OLED volume indication is approximately -8 dB; the earlier approximately -15 dB reading was on PCM16 PID `0x8102`.
 
 ### Windows
 
@@ -27,6 +28,7 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - With the previous PID `0x8100`, Media Player shared-mode playback failed with `0xC00D36B4`, while the same FLAC played in exclusive mode. The shared capture performed UAC control queries but did not select audio interface 1 alt 1 and contained no audio isochronous OUT transfers.
 - USBPcap `usbpcap/cap3 .pcapng` (2026-11-30) captured the UAC2-only diagnostic device (`303A:8100`, 145-byte configuration, two UAC interfaces and no CDC) through plug-in, selection, shared playback attempt, exclusive toggle, and unplug. Enumeration and all 118 observed control-transfer URBs succeeded. Before about 27.636 seconds after the DAC's first packet, the host did not select audio interface 1 alt 1 and sent no audio isochronous OUT. It then selected alt 1; from 27.673 to 35.697 seconds, 804 isochronous OUT URBs were submitted on endpoint `0x01`, with 802 successful completions and two `0xC0010000` cancellations during teardown. The following alt-setting transitions shut the stream down. Given the user's action order, the single audio burst most likely corresponds to the exclusive-mode phase; USBPcap itself does not label WASAPI shared versus exclusive. This confirms that removing CDC did not make the earlier shared attempt start a stream, while a later phase did start one.
 - After changing the firmware PID from `0x8100` to `0x8101` (VID:PID `303A:8101`), the user confirmed audio playback through the DAC in Windows shared mode without exclusive mode. After the per-channel gain fix, the user also confirmed the Windows volume control works. No post-change USBPcap or serial RX log is available, so these are user-confirmed results without independent USB-level verification; the PID result is consistent with, but does not prove, the stale-endpoint-cache hypothesis.
+- On stable PID `0x8104`, the user reports that Windows detects the DAC and shared and exclusive playback both work normally. Windows serial logs report exactly 1,440,000 received bytes per 5 seconds at 48 kHz and 1,323,000 bytes per 5 seconds at 44.1 kHz. Repeated 48↔44.1 kHz changes produce `Applied sample rate` without errors or hangs.
 - The exclusive capture contains audio isochronous OUT transfers. An inspected completion reported 10 packets and `iso_error_count=0`.
 - Windows' registered DAC endpoint returned a shared-engine mix format of WAVEFORMATEXTENSIBLE stereo 48 kHz, 32-bit IEEE float. This is the Windows mix format, not the USB wire format; the USB stream at the time was PCM16/48 kHz.
 - A read-only snapshot showed Realtek as the Windows Console and Multimedia default endpoint. The user reports selecting PCM5102A for playback; the snapshot does not prove which endpoint a particular app used at capture time. A system-output USB capture has not yet been collected.
@@ -37,7 +39,7 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - Windows' Microsoft UAC2 driver documents support for Type-I PCM and adaptive OUT. Adaptive OUT without feedback is not, by itself, evidence of an incompatibility.
 - If a host capture never selects audio interface 1 alt 1 and has no endpoint `0x01` isochronous OUT transfers, the audio stream has not reached the firmware's DSP/I2S path. Do not diagnose this as an I2S packet-loss problem.
 - `rx_packets` is cumulative. `rx_delta` is the number of bytes received in the reporting interval; zero while no host stream is active is expected.
-- WASAPI exclusive success alone does not establish Windows shared-mode compatibility. The user confirmed shared-mode playback on the previous PID `0x8101`; current PID `0x8104` host behavior is still awaiting tests. Captures from PID `0x8100` are historical.
+- The user has confirmed Windows shared and exclusive playback on stable PID `0x8104`. Earlier captures from PID `0x8100` are historical and do not describe the stable profile.
 - The USBPcap files include audio payload. Do not publish or share them publicly.
 
 ## User-Confirmed Product Requirements
@@ -50,16 +52,15 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 ## Decisions and Deferred Work
 
-- Keep the candidate packed PCM24 44.1/48 kHz adaptive profile and PID `0x8104` unchanged during host testing. The last user-confirmed Windows shared playback and volume control were on the earlier PID `0x8101` profile. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
+- Keep the stable packed PCM24 44.1/48 kHz adaptive profile and PID `0x8104` as the `main` baseline. Do not switch back to the earlier feedback or custom UAC1 experiments without a separate, controlled test.
 - Do not install a vendor driver; the Microsoft inbox UAC2 driver is already bound.
 - Do not change descriptors speculatively. The PID experiment is consistent with stale Windows endpoint state, but does not prove the mechanism; collect a post-change USBPcap or serial RX log if further verification is needed.
 - Earlier explicit-feedback experiments did not deliver audio on Android; custom UAC1 work caused enumeration/UI failures. See [PROGRESS.md](./PROGRESS.md) for the detailed history.
 
 ## Known Issue: Android Volume Indication (Low Priority, Undiagnosed)
 
-- The user reports that with Android volume at 100%, the OLED's effective volume indication remains around -15 dB. Windows volume indication behaved normally on its tested profile. The Android route is unknown: system mixer versus bypass has not been determined.
-- Possible hypotheses only, not established causes: Android writes both master and per-channel volume controls that firmware adds; Android maps 100% to a value below 0 dB; or a value from a previous host remains.
-- The user considers this non-blocking and compensates with +6 dB preamp. Preamp is stored in the preset and applies to all hosts, so Windows at a 0 dB host slider may reach the existing soft limiter.
+- On stable packed-PCM24 PID `0x8104`, Android playback works normally and the user reports the OLED indicates approximately -8 dB at maximum phone volume. The approximately -15 dB indication was historical, on PCM16 PID `0x8102`. The cause is undiagnosed; Android retaining or mapping volume per device is a hypothesis, not a proven explanation.
+- The user previously considered the indication non-blocking and compensated with +6 dB preamp. Preamp is stored in the preset and applies to all hosts, so Windows at a 0 dB host slider may reach the existing soft limiter.
 - If diagnosis becomes necessary, log Feature Unit SET/GET volume and mute requests with channel number and value for Android system mixer, Android bypass, and Windows. Do not change behavior before collecting those traces.
 
 ## FIFO Capacity Hypothesis (Not Confirmed)
@@ -67,7 +68,8 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - The user reports stage 2 (PID `0x8103`, 24-bit samples in 4-byte slots, 392-byte endpoint) failed: Windows did not detect the DAC, and Android detected it but routed audio through the phone speaker. The report establishes the observed symptoms, not their cause.
 - The project uses managed TinyUSB `0.19.0~3`. Its ESP32-S3 DWC2 entry sets `ep_fifo_size=1024` bytes (256 32-bit words). The DCD calculates shared RX FIFO words as `13 + 1 + 2 * (ceil(largest OUT packet / 4) + 1) + 2 * ep_count`, with `ep_count=7` for this ESP32-S3 controller. It configures GAHBCFG TX FIFO empty level to complete-empty, so TX allocations are not doubled.
 - For the composite profile, TX allocations are EP0 64-byte control (16 words), CDC notification 8 bytes (2 words), and CDC bulk IN 64 bytes (16 words), totaling 34 words. CDC bulk OUT joins the shared RX FIFO; the audio packet sizes considered below are larger.
-- Estimated RX and aggregate RX+TX requirements: 196-byte OUT -> 128 + 34 = 162 words; 392-byte OUT -> 226 + 34 = 260 words; 294-byte OUT -> the DCD rounds 294 up to 296 for FIFO calculation, giving 178 + 34 = 212 words. This arithmetic makes FIFO exhaustion a plausible explanation for the reported stage-2 failure at 392 bytes, but does not prove that it caused the host symptoms.
+- Estimated RX and aggregate RX+TX requirements: 196-byte OUT -> 128 + 34 = 162 words; 392-byte OUT -> 226 + 34 = 260 words; 294-byte OUT -> the DCD rounds 294 up to 296 for FIFO calculation, giving 178 + 34 = 212 words. The 392-byte profile failed per user report, while the 294-byte stable profile works; this strongly supports FIFO capacity as an explanation, but it is not proven without TinyUSB runtime logs.
+- TinyUSB releases 0.20.0 and 0.21.0 still use the older FIFO sizing formula; the more space-efficient formula is present on master. This observation alone does not prove that master resolves the issue.
 - For a future packed-24-bit stage 3, 88.2/96 kHz would imply approximately 540/582-byte endpoint maxima and 334/356 aggregate words by this formula, likely beyond 256 words. This remains a hypothesis; options to investigate later include a newer TinyUSB, removing CDC, or limiting sample rates. Do not treat these as selected fixes.
 
 ## Reference Repository Findings
