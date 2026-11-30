@@ -233,3 +233,38 @@ criterion is met.
   4,320-byte FIFO capture was absent during the observed 88.2 kHz intervals
   after increasing the buffer. This is not proof that the reported crackle
   is fixed. Listening test and host validation remain **menunggu tes pengguna**.
+
+### Measuring the I2S DMA write/play lead (2026-12-01)
+
+- Added an IRAM callback on I2S TX `on_sent`; it only atomically increments a
+  DMA-buffer counter. Each completion represents 256 stereo frames. The audio
+  task accumulates `bytes_written / 8` frames and samples
+  `lead_frames = frames_written - frames_completed`. Lead counters reset on
+  audio alternate-setting and actual sample-rate changes.
+- The Core 0 status reporter logs interval lead min/max/average in ms, the
+  number of samples with lead `<= 0`, seconds since alt 1 began, and whether
+  the first-write lead is available. It emits one
+  `STREAM START lead0=<ms>ms` line after the first successful I2S write for
+  each stream start. Neither the audio task nor ISR prints these diagnostics.
+- Status format addition:
+
+  ```text
+  lead_ms=<min>/<max>/<avg> lead_nonpos=<count> stream_s=<seconds> lead0_valid=<0|1> lead0_ms=<ms>
+  ```
+
+- ESP-IDF v6.1 UAC2+CDC build succeeded. The 337,040-byte image has SHA-256
+  `0F9CC5EEC17DEC935F07EDF30AE6C959316F1CDE2E6B02CF13088142E9E25C36`.
+  Flash to COM5 succeeded and esptool reported `Hash of data verified`.
+  Boot was normal. The host selected 88.2 kHz; runtime reported
+  `GRXFSIZ=181 words` and `audio_fifo_internal=1`.
+- During user-started Windows playback at 88.2 kHz, steady five-second
+  intervals reported `rx_delta=2,646,000B/5s`, `fifo_overrun=0`, and zero
+  I2S write errors/timeouts/short writes. The observed steady lead ranges
+  included `-15.67/-11.37/-13.78 ms` and approximately
+  `-15.60/-12.48/-14.14 ms`; `lead_nonpos` was 4,999-5,000 per interval.
+  The first successful write reported `STREAM START lead0=-13.51ms`.
+- These are the requested raw counters using the specified
+  `frames_written - frames_completed` formula. The lead stayed negative in
+  this capture; interpretation and any audio-quality conclusion are pending
+  further review/listening. No claim is made that the reported crackle is
+  fixed.

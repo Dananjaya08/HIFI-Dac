@@ -1,5 +1,7 @@
 #include "i2s_audio.h"
+#include "driver/i2s_common.h"
 #include "driver/i2s_std.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 
@@ -9,6 +11,18 @@ static const char *TAG = "i2s_audio";
 static i2s_chan_handle_t tx_handle = NULL;
 static uint32_t current_rate = 48000;
 static bool tx_enabled = false;
+static DRAM_ATTR uint32_t completed_dma_buffers;
+
+static bool IRAM_ATTR i2s_tx_on_sent(i2s_chan_handle_t handle,
+                                     i2s_event_data_t *event,
+                                     void *user_ctx)
+{
+    (void)handle;
+    (void)event;
+    (void)user_ctx;
+    __atomic_fetch_add(&completed_dma_buffers, 1, __ATOMIC_RELAXED);
+    return false;
+}
 
 esp_err_t i2s_audio_init(uint32_t sample_rate)
 {
@@ -39,6 +53,10 @@ esp_err_t i2s_audio_init(uint32_t sample_rate)
     };
 
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_handle, &std_cfg));
+    const i2s_event_callbacks_t callbacks = {
+        .on_sent = i2s_tx_on_sent,
+    };
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(tx_handle, &callbacks, NULL));
     ESP_ERROR_CHECK(i2s_channel_enable(tx_handle));
     tx_enabled = true;
 
@@ -100,6 +118,17 @@ esp_err_t i2s_audio_set_rate(uint32_t sample_rate)
 uint32_t i2s_audio_get_rate(void)
 {
     return __atomic_load_n(&current_rate, __ATOMIC_RELAXED);
+}
+
+uint32_t i2s_audio_get_completed_dma_frames(void)
+{
+    return __atomic_load_n(&completed_dma_buffers, __ATOMIC_RELAXED) *
+           I2S_DMA_FRAME_NUM;
+}
+
+void i2s_audio_reset_completed_dma_buffers(void)
+{
+    __atomic_store_n(&completed_dma_buffers, 0, __ATOMIC_RELAXED);
 }
 
 esp_err_t i2s_audio_write(const void *src, size_t size, size_t *bytes_written, uint32_t timeout_ms)
