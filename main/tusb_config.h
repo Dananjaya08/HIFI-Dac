@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 #include "usb_descriptors.h"
+#include "esp_attr.h"
 
 #ifndef BOARD_TUD_RHPORT
 #define BOARD_TUD_RHPORT      0
@@ -27,7 +28,7 @@ extern "C" {
 #define CFG_TUD_MAX_SPEED     BOARD_TUD_MAX_SPEED
 
 #ifndef CFG_TUSB_MEM_SECTION
-#define CFG_TUSB_MEM_SECTION
+#define CFG_TUSB_MEM_SECTION DRAM_ATTR
 #endif
 
 #ifndef CFG_TUSB_MEM_ALIGN
@@ -62,7 +63,7 @@ extern "C" {
 #define CFG_TUD_AUDIO_ENABLE_EP_OUT                    1
 #define CFG_TUD_AUDIO_ENABLE_FEEDBACK_EP               0
 #define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX             TUD_AUDIO_EP_SIZE(CFG_TUD_AUDIO_FUNC_1_MAX_SAMPLE_RATE, CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_RX, CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX)
-#define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ          (8 * CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX)
+#define CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ          (32 * CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX)
 #define CFG_TUD_AUDIO_FUNC_1_CTRL_BUF_SZ               64
 
 #ifdef __cplusplus

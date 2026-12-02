@@ -6,7 +6,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_private/usb_phy.h"
+#include "esp_memory_utils.h"
 #include "nvs_flash.h"
 #include "tusb.h"
 #include "usb_descriptors.h"
@@ -28,8 +30,40 @@ static uint32_t current_sample_rate = 48000;
 static bool rate_changed = false;
 static portMUX_TYPE sample_rate_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool audio_streaming = false;
-static volatile uint32_t audio_rx_bytes_total = 0;
-static volatile uint32_t audio_rx_packets_total = 0;
+
+typedef struct {
+    uint32_t rx_bytes_total;
+    uint32_t rx_packets_total;
+    uint32_t sof_total;
+    uint32_t sof_interval;
+    uint32_t iso_out_interval;
+    uint32_t iso_packets_since_sof;
+    uint32_t empty_sofs_current;
+    uint32_t empty_sofs_max;
+    uint32_t empty_sofs_max_at_ms;
+    uint32_t stream_sof_base;
+    int64_t stream_started_at_us;
+    bool stream_has_sof;
+    uint16_t fifo_min;
+    uint16_t fifo_max;
+    uint32_t fifo_overrun_estimate;
+    uint32_t max_read_gap_us;
+    uint64_t frames_written;
+    uint32_t completed_buffers_base;
+    uint32_t i2s_sample_rate;
+    int64_t cushion_min_us;
+    uint32_t rate_applied_interval;
+    uint32_t rate_failed_interval;
+    uint32_t last_failed_rate;
+    int32_t last_rate_error;
+} audio_diag_t;
+
+static portMUX_TYPE audio_diag_mux = portMUX_INITIALIZER_UNLOCKED;
+static audio_diag_t audio_diag = {
+    .fifo_min = UINT16_MAX,
+    .i2s_sample_rate = 48000,
+    .cushion_min_us = INT64_MAX,
+};
 
 // Audio controls (Master + L + R)
 static int8_t mute[CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_RX + 1] = {0};
@@ -107,6 +141,98 @@ static int effective_mute(void)
     return mute[0] || (mute[1] && mute[2]);
 }
 
+static void audio_diag_record_fifo_level(uint16_t level)
+{
+    portENTER_CRITICAL(&audio_diag_mux);
+    if (audio_streaming) {
+        if (level < audio_diag.fifo_min) {
+            audio_diag.fifo_min = level;
+        }
+        if (level > audio_diag.fifo_max) {
+            audio_diag.fifo_max = level;
+        }
+    }
+    portEXIT_CRITICAL(&audio_diag_mux);
+}
+
+static void audio_diag_sample_i2s_cushion(void)
+{
+    uint64_t frames_written;
+    uint32_t completed_buffers_base;
+    uint32_t i2s_sample_rate;
+    portENTER_CRITICAL(&audio_diag_mux);
+    bool streaming = audio_streaming;
+    frames_written = audio_diag.frames_written;
+    completed_buffers_base = audio_diag.completed_buffers_base;
+    i2s_sample_rate = audio_diag.i2s_sample_rate;
+    portEXIT_CRITICAL(&audio_diag_mux);
+
+    if (!streaming || i2s_sample_rate == 0) {
+        return;
+    }
+
+    uint32_t completed_buffers =
+        i2s_audio_get_completed_dma_buffers() - completed_buffers_base;
+    int64_t cushion_frames =
+        (int64_t)frames_written -
+        (int64_t)completed_buffers * I2S_AUDIO_DMA_FRAME_NUM;
+    int64_t cushion_us = cushion_frames * 1000000 / i2s_sample_rate;
+
+    portENTER_CRITICAL(&audio_diag_mux);
+    if (audio_streaming && cushion_us < audio_diag.cushion_min_us) {
+        audio_diag.cushion_min_us = cushion_us;
+    }
+    portEXIT_CRITICAL(&audio_diag_mux);
+}
+
+static void audio_diag_record_i2s_write(size_t bytes_written)
+{
+    portENTER_CRITICAL(&audio_diag_mux);
+    if (audio_streaming) {
+        audio_diag.frames_written += bytes_written / 8;
+    }
+    portEXIT_CRITICAL(&audio_diag_mux);
+    audio_diag_sample_i2s_cushion();
+}
+
+static void audio_diag_begin_stream(void)
+{
+    portENTER_CRITICAL(&audio_diag_mux);
+    audio_diag.stream_started_at_us = esp_timer_get_time();
+    audio_diag.stream_sof_base = audio_diag.sof_total;
+    audio_diag.stream_has_sof = false;
+    audio_diag.iso_packets_since_sof = 0;
+    audio_diag.empty_sofs_current = 0;
+    audio_diag.empty_sofs_max = 0;
+    audio_diag.empty_sofs_max_at_ms = 0;
+    audio_diag.fifo_min = UINT16_MAX;
+    audio_diag.fifo_max = 0;
+    audio_diag.max_read_gap_us = 0;
+    audio_diag.fifo_overrun_estimate = 0;
+    audio_diag.frames_written = I2S_AUDIO_DMA_RING_FRAMES;
+    audio_diag.completed_buffers_base =
+        i2s_audio_get_completed_dma_buffers();
+    audio_diag.cushion_min_us =
+        (int64_t)I2S_AUDIO_DMA_RING_FRAMES * 1000000 /
+        audio_diag.i2s_sample_rate;
+    audio_streaming = true;
+    portEXIT_CRITICAL(&audio_diag_mux);
+}
+
+static void audio_diag_end_stream(void)
+{
+    portENTER_CRITICAL(&audio_diag_mux);
+    audio_streaming = false;
+    audio_diag.stream_started_at_us = 0;
+    audio_diag.stream_has_sof = false;
+    audio_diag.iso_packets_since_sof = 0;
+    audio_diag.empty_sofs_current = 0;
+    audio_diag.frames_written = 0;
+    audio_diag.completed_buffers_base =
+        i2s_audio_get_completed_dma_buffers();
+    portEXIT_CRITICAL(&audio_diag_mux);
+}
+
 bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
                            uint8_t func_id, uint8_t ep_out, uint8_t cur_alt_setting)
 {
@@ -114,11 +240,52 @@ bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
     (void)func_id;
     (void)ep_out;
     (void)cur_alt_setting;
-    audio_rx_packets_total++;
-    audio_rx_bytes_total += n_bytes_received;
+    uint16_t fifo_level = tud_audio_available();
+    portENTER_CRITICAL(&audio_diag_mux);
+    audio_diag.rx_packets_total++;
+    audio_diag.rx_bytes_total += n_bytes_received;
+    if (audio_streaming) {
+        audio_diag.iso_out_interval++;
+        audio_diag.iso_packets_since_sof++;
+        if (fifo_level < audio_diag.fifo_min) {
+            audio_diag.fifo_min = fifo_level;
+        }
+        if (fifo_level > audio_diag.fifo_max) {
+            audio_diag.fifo_max = fifo_level;
+        }
+        if (fifo_level >= CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ) {
+            audio_diag.fifo_overrun_estimate++;
+        }
+    }
+    portEXIT_CRITICAL(&audio_diag_mux);
     return true;
 }
 
+void tud_sof_cb(uint32_t frame_count)
+{
+    (void)frame_count;
+    portENTER_CRITICAL(&audio_diag_mux);
+    audio_diag.sof_total++;
+    if (audio_streaming) {
+        audio_diag.sof_interval++;
+        if (audio_diag.stream_has_sof) {
+            if (audio_diag.iso_packets_since_sof == 0) {
+                audio_diag.empty_sofs_current++;
+                if (audio_diag.empty_sofs_current > audio_diag.empty_sofs_max) {
+                    audio_diag.empty_sofs_max = audio_diag.empty_sofs_current;
+                    audio_diag.empty_sofs_max_at_ms =
+                        audio_diag.sof_total - audio_diag.stream_sof_base;
+                }
+            } else {
+                audio_diag.empty_sofs_current = 0;
+            }
+        } else {
+            audio_diag.stream_has_sof = true;
+        }
+        audio_diag.iso_packets_since_sof = 0;
+    }
+    portEXIT_CRITICAL(&audio_diag_mux);
+}
 //--------------------------------------------------------------------+
 // USB PHY Init (ESP32-S3 Internal OTG PHY)
 //--------------------------------------------------------------------+
@@ -266,7 +433,9 @@ bool tud_audio_set_itf_close_ep_cb(uint8_t rhport, tusb_control_request_t const 
     uint8_t alt = tu_u16_low(tu_le16toh(request->wValue));
     if (itf == ITF_NUM_AUDIO_STREAMING && alt == 0) {
         ESP_LOGI(TAG, "UAC2 audio interface closing for alt=%u", alt);
-        audio_streaming = false;
+        if (audio_streaming) {
+            audio_diag_end_stream();
+        }
     }
     return true;
 }
@@ -278,7 +447,13 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *request)
     uint8_t alt = tu_u16_low(tu_le16toh(request->wValue));
     if (itf == ITF_NUM_AUDIO_STREAMING) {
         ESP_LOGI(TAG, "UAC2 audio interface selected alt=%u", alt);
-        audio_streaming = alt != 0;
+        if (alt == 0) {
+            if (audio_streaming) {
+                audio_diag_end_stream();
+            }
+        } else if (!audio_streaming) {
+            audio_diag_begin_stream();
+        }
     }
     return true;
 }
@@ -348,46 +523,66 @@ static void cdc_control_task(void *arg)
 //--------------------------------------------------------------------+
 // Core 1: Real-Time Audio & DSP Task
 //--------------------------------------------------------------------+
-static uint8_t usb_audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ];
-static int32_t audio_buf[CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / 3];
+#define AUDIO_READ_BLOCK_SZ (8 * CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX)
+
+static uint8_t usb_audio_buf[AUDIO_READ_BLOCK_SZ];
+static int32_t audio_buf[AUDIO_READ_BLOCK_SZ / 3];
+
+static audio_diag_t audio_diag_take_interval(void)
+{
+    audio_diag_t snapshot;
+    portENTER_CRITICAL(&audio_diag_mux);
+    snapshot = audio_diag;
+    audio_diag.sof_interval = 0;
+    audio_diag.iso_out_interval = 0;
+    audio_diag.empty_sofs_max = 0;
+    audio_diag.empty_sofs_max_at_ms = 0;
+    audio_diag.fifo_min = UINT16_MAX;
+    audio_diag.fifo_max = 0;
+    audio_diag.fifo_overrun_estimate = 0;
+    audio_diag.max_read_gap_us = 0;
+    audio_diag.cushion_min_us = INT64_MAX;
+    audio_diag.rate_applied_interval = 0;
+    audio_diag.rate_failed_interval = 0;
+    audio_diag.last_failed_rate = 0;
+    audio_diag.last_rate_error = 0;
+    portEXIT_CRITICAL(&audio_diag_mux);
+    return snapshot;
+}
 
 static void audio_dsp_task(void *arg)
 {
     (void)arg;
-    TickType_t last_audio_log = 0;
-    uint32_t last_rx_bytes = 0;
+    int64_t last_audio_read_us = 0;
     uint32_t requested_sample_rate;
-    ESP_LOGI(TAG, "Audio DSP task running on Core %d", xPortGetCoreID());
 
     while (1) {
         if (take_sample_rate_change(&requested_sample_rate)) {
             esp_err_t err = i2s_audio_set_rate(requested_sample_rate);
             if (err == ESP_OK) {
                 dsp_engine_set_sample_rate(requested_sample_rate);
-                ESP_LOGI(TAG, "Applied sample rate: %lu Hz",
-                         (unsigned long)requested_sample_rate);
+                portENTER_CRITICAL(&audio_diag_mux);
+                audio_diag.rate_applied_interval++;
+                audio_diag.i2s_sample_rate = requested_sample_rate;
+                portEXIT_CRITICAL(&audio_diag_mux);
             } else {
-                ESP_LOGE(TAG, "Sample-rate switch to %lu Hz failed: %s; retrying",
-                         (unsigned long)requested_sample_rate, esp_err_to_name(err));
+                portENTER_CRITICAL(&audio_diag_mux);
+                audio_diag.rate_failed_interval++;
+                audio_diag.last_failed_rate = requested_sample_rate;
+                audio_diag.last_rate_error = err;
+                portEXIT_CRITICAL(&audio_diag_mux);
                 retry_sample_rate_change();
                 vTaskDelay(pdMS_TO_TICKS(100));
             }
         }
 
-        TickType_t now = xTaskGetTickCount();
-        if (now - last_audio_log >= pdMS_TO_TICKS(5000)) {
-            uint32_t rx_bytes = audio_rx_bytes_total;
-            uint32_t sample_rate = sample_rate_snapshot();
-            ESP_LOGI(TAG, "Audio status: streaming=%d sr=%lu rx_packets=%lu rx_delta=%lu bytes",
-                     audio_streaming,
-                     (unsigned long)sample_rate,
-                     (unsigned long)audio_rx_packets_total,
-                     (unsigned long)(rx_bytes - last_rx_bytes));
-            last_rx_bytes = rx_bytes;
-            last_audio_log = now;
+        if (!audio_streaming) {
+            last_audio_read_us = 0;
         }
 
         uint16_t avail = tud_audio_available();
+        audio_diag_record_fifo_level(avail);
+        audio_diag_sample_i2s_cushion();
         if (avail >= 6) {
             uint16_t to_read = avail;
             if (to_read > sizeof(usb_audio_buf)) {
@@ -397,6 +592,18 @@ static void audio_dsp_task(void *arg)
 
             uint16_t bytes_read = tud_audio_read(usb_audio_buf, to_read);
             if (bytes_read > 0) {
+                int64_t read_time_us = esp_timer_get_time();
+                if (audio_streaming && last_audio_read_us != 0) {
+                    uint32_t read_gap_us =
+                        (uint32_t)(read_time_us - last_audio_read_us);
+                    portENTER_CRITICAL(&audio_diag_mux);
+                    if (read_gap_us > audio_diag.max_read_gap_us) {
+                        audio_diag.max_read_gap_us = read_gap_us;
+                    }
+                    portEXIT_CRITICAL(&audio_diag_mux);
+                }
+                last_audio_read_us = audio_streaming ? read_time_us : 0;
+
                 size_t num_frames = bytes_read / 6;
                 for (size_t i = 0; i < num_frames * 2; i++) {
                     const uint8_t *p = &usb_audio_buf[i * 3];
@@ -407,10 +614,78 @@ static void audio_dsp_task(void *arg)
                 dsp_engine_process_i32(audio_buf, num_frames);
                 size_t written = 0;
                 i2s_audio_write(audio_buf, num_frames * 2 * sizeof(audio_buf[0]), &written, 20);
+                audio_diag_record_i2s_write(written);
             }
         } else {
             vTaskDelay(1);
         }
+    }
+}
+
+static void audio_status_task(void *arg)
+{
+    (void)arg;
+    TickType_t last_wake = xTaskGetTickCount();
+    uint32_t last_rx_bytes = 0;
+    bool fifo_location_logged = false;
+
+    while (1) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(5000));
+
+        if (tud_mounted() && !fifo_location_logged) {
+            tu_fifo_t *audio_fifo = tud_audio_get_ep_out_ff();
+            bool fifo_is_internal =
+                audio_fifo && esp_ptr_internal(audio_fifo->buffer);
+            ESP_LOGI(TAG, "USB audio FIFO: internal=%d size=%uB",
+                     fifo_is_internal,
+                     (unsigned)CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ);
+            fifo_location_logged = true;
+        } else if (!tud_mounted()) {
+            fifo_location_logged = false;
+        }
+
+        audio_diag_t snapshot = audio_diag_take_interval();
+        uint32_t sample_rate = sample_rate_snapshot();
+        uint16_t fifo_min = snapshot.fifo_min == UINT16_MAX ? 0 : snapshot.fifo_min;
+        uint32_t rx_delta = snapshot.rx_bytes_total - last_rx_bytes;
+        uint32_t empty_gap_max_ms = snapshot.empty_sofs_max;
+        float cushion_min_ms =
+            (float)snapshot.cushion_min_us / 1000.0f;
+        float stream_elapsed_s = snapshot.stream_started_at_us != 0
+            ? (float)(esp_timer_get_time() - snapshot.stream_started_at_us) /
+                1000000.0f
+            : 0.0f;
+        bool cushion_valid = snapshot.cushion_min_us != INT64_MAX;
+
+        ESP_LOGI(TAG,
+                 "Audio status: stream=%d sr=%lu rx_packets=%lu rx_delta=%luB/5s "
+                 "sof=%lu iso_out_rx=%lu iso_no_pkt_max=%lums@%.2fs "
+                 "iso_incomplete=na fifo=%u..%u/%uB fifo_overrun_est=%lu "
+                 "read_gap_max=%luus i2s_cushion_valid=%d "
+                 "i2s_cushion_min_ms=%.2f stream_s=%.1f "
+                 "rate_applied=%lu rate_failed=%lu last_rate=%lu/%ld",
+                 audio_streaming,
+                 (unsigned long)sample_rate,
+                 (unsigned long)snapshot.rx_packets_total,
+                 (unsigned long)rx_delta,
+                 (unsigned long)snapshot.sof_interval,
+                 (unsigned long)snapshot.iso_out_interval,
+                 (unsigned long)empty_gap_max_ms,
+                 (float)snapshot.empty_sofs_max_at_ms / 1000.0f,
+                 (unsigned)fifo_min,
+                 (unsigned)snapshot.fifo_max,
+                 (unsigned)CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ,
+                 (unsigned long)snapshot.fifo_overrun_estimate,
+                 (unsigned long)snapshot.max_read_gap_us,
+                 cushion_valid,
+                 cushion_valid ? cushion_min_ms : 0.0f,
+                 stream_elapsed_s,
+                 (unsigned long)snapshot.rate_applied_interval,
+                 (unsigned long)snapshot.rate_failed_interval,
+                 (unsigned long)snapshot.last_failed_rate,
+                 (long)snapshot.last_rate_error);
+
+        last_rx_bytes = snapshot.rx_bytes_total;
     }
 }
 
@@ -449,11 +724,14 @@ void app_main(void)
         ESP_LOGE(TAG, "TinyUSB init failed!");
         return;
     }
+    tud_sof_cb_enable(true);
 
     xTaskCreatePinnedToCore(usb_device_task, "usb_dev", 4096, NULL, 5, NULL, 0);
 #if !CONFIG_USB_DAC_UAC_ONLY
     xTaskCreatePinnedToCore(cdc_control_task, "cdc_ctrl", 6144, NULL, 3, NULL, 0);
 #endif
+    xTaskCreatePinnedToCore(audio_status_task, "audio_status", 4096,
+                            NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(audio_dsp_task, "audio_dsp", 8192, NULL, configMAX_PRIORITIES - 2, NULL, 1);
 
     ui_callbacks_t ui_cbs = {
