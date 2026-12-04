@@ -1,6 +1,8 @@
 #include "dsp_engine.h"
 #include "dsps_biquad.h"
+#include "esp_cpu.h"
 #include "esp_log.h"
+#include "esp_private/esp_clk.h"
 #include "freertos/FreeRTOS.h"
 #include <math.h>
 #include <string.h>
@@ -41,11 +43,34 @@ static float cf_lp_r = 0.0f;
 static float buf_l[DSP_MAX_BLOCK_FRAMES];
 static float buf_r[DSP_MAX_BLOCK_FRAMES];
 
+static uint32_t dsp_avg_us;
+static uint32_t dsp_max_us;
+static uint32_t dsp_last_frames;
+static uint32_t dsp_last_budget_us;
+static uint32_t dsp_rebuild_max_us;
+static uint32_t dsp_rebuild_count;
+static uint32_t dsp_timing_initialized;
+
 static float clampf(float v, float lo, float hi)
 {
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
+}
+
+static uint32_t cycles_to_us(uint32_t cycles, uint32_t cpu_freq_hz)
+{
+    uint32_t cycles_per_us = cpu_freq_hz / 1000000U;
+    return cycles_per_us ? cycles / cycles_per_us : 0;
+}
+
+static void update_max(uint32_t *maximum, uint32_t value)
+{
+    uint32_t current = __atomic_load_n(maximum, __ATOMIC_RELAXED);
+    while (value > current &&
+           !__atomic_compare_exchange_n(maximum, &current, value, false,
+                                        __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
 }
 
 static void calc_rbj_biquad(const peq_band_t *b, uint32_t fs, float coef[5])
@@ -238,6 +263,23 @@ void dsp_engine_set_stage(const soundstage_cfg_t *stage)
     portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
+void dsp_engine_get_timing(dsp_engine_timing_t *timing, bool reset_max)
+{
+    if (!timing) return;
+
+    timing->dsp_avg_us = __atomic_load_n(&dsp_avg_us, __ATOMIC_RELAXED);
+    timing->dsp_max_us = reset_max
+        ? __atomic_exchange_n(&dsp_max_us, 0, __ATOMIC_RELAXED)
+        : __atomic_load_n(&dsp_max_us, __ATOMIC_RELAXED);
+    timing->dsp_budget_us =
+        __atomic_load_n(&dsp_last_budget_us, __ATOMIC_RELAXED);
+    timing->rebuild_max_us = reset_max
+        ? __atomic_exchange_n(&dsp_rebuild_max_us, 0, __ATOMIC_RELAXED)
+        : __atomic_load_n(&dsp_rebuild_max_us, __ATOMIC_RELAXED);
+    timing->last_frames = __atomic_load_n(&dsp_last_frames, __ATOMIC_RELAXED);
+    timing->rebuild_count = __atomic_load_n(&dsp_rebuild_count, __ATOMIC_RELAXED);
+}
+
 void dsp_engine_set_channel_gains(float left_gain, float right_gain)
 {
     left_gain = clampf(left_gain, 0.0f, 1.0f);
@@ -264,6 +306,8 @@ static inline float soft_limit(float x)
 
 void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
 {
+    uint32_t dsp_start_cycles = esp_cpu_get_cycle_count();
+    uint32_t cpu_freq_hz = (uint32_t)esp_clk_cpu_freq();
     uint32_t sample_rate;
     bool sample_rate_changed;
     dsp_preset_t config_snapshot;
@@ -282,12 +326,26 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
     }
     portEXIT_CRITICAL(&pending_cfg_mux);
 
+    uint32_t rebuild_elapsed_us = 0;
+    bool rebuild_occurred = false;
     if (sample_rate_changed) {
+        uint32_t rebuild_start_cycles = esp_cpu_get_cycle_count();
         rebuild_runtime_coeffs(sample_rate, true, &config_snapshot);
+        rebuild_elapsed_us = cycles_to_us(
+            esp_cpu_get_cycle_count() - rebuild_start_cycles, cpu_freq_hz);
+        rebuild_occurred = true;
         applied_cfg_version = config_version;
     } else if (config_changed) {
+        uint32_t rebuild_start_cycles = esp_cpu_get_cycle_count();
         rebuild_runtime_coeffs(sample_rate, false, &config_snapshot);
+        rebuild_elapsed_us = cycles_to_us(
+            esp_cpu_get_cycle_count() - rebuild_start_cycles, cpu_freq_hz);
+        rebuild_occurred = true;
         applied_cfg_version = config_version;
+    }
+    if (rebuild_occurred) {
+        update_max(&dsp_rebuild_max_us, rebuild_elapsed_us);
+        __atomic_fetch_add(&dsp_rebuild_count, 1, __ATOMIC_RELAXED);
     }
 
     const float inv_scale = 1.0f / 2147483648.0f;
@@ -364,4 +422,24 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
 
         offset += blk;
     }
+
+    uint32_t elapsed_us = cycles_to_us(
+        esp_cpu_get_cycle_count() - dsp_start_cycles, cpu_freq_hz);
+    uint32_t avg_us = __atomic_load_n(&dsp_avg_us, __ATOMIC_RELAXED);
+    if (dsp_timing_initialized == 0) {
+        avg_us = elapsed_us;
+        dsp_timing_initialized = 1;
+    } else if (elapsed_us > avg_us) {
+        avg_us += (elapsed_us - avg_us) / 8;
+    } else {
+        avg_us -= (avg_us - elapsed_us) / 8;
+    }
+    __atomic_store_n(&dsp_avg_us, avg_us, __ATOMIC_RELAXED);
+    update_max(&dsp_max_us, elapsed_us);
+    __atomic_store_n(&dsp_last_frames, (uint32_t)num_frames, __ATOMIC_RELAXED);
+    uint32_t last_frames = (uint32_t)num_frames;
+    uint32_t budget_us = sample_rate
+        ? (uint32_t)(((uint64_t)last_frames * 1000000U) / sample_rate)
+        : 0;
+    __atomic_store_n(&dsp_last_budget_us, budget_us, __ATOMIC_RELAXED);
 }

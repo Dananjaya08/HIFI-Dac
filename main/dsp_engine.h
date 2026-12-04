@@ -35,6 +35,15 @@ typedef struct {
     soundstage_cfg_t stage;
 } dsp_preset_t;
 
+typedef struct {
+    uint32_t dsp_avg_us;
+    uint32_t dsp_max_us;
+    uint32_t dsp_budget_us;
+    uint32_t rebuild_max_us;
+    uint32_t last_frames;
+    uint32_t rebuild_count;
+} dsp_engine_timing_t;
+
 void dsp_engine_init(uint32_t sample_rate);
 void dsp_engine_set_sample_rate(uint32_t sample_rate);
 
@@ -45,6 +54,7 @@ void dsp_engine_set_band(uint8_t band_idx, const peq_band_t *band);
 void dsp_engine_set_preamp(float preamp_db);
 void dsp_engine_set_stage(const soundstage_cfg_t *stage);
 void dsp_engine_set_channel_gains(float left_gain, float right_gain);
+void dsp_engine_get_timing(dsp_engine_timing_t *timing, bool reset_max);
 
 // Process interleaved 24-bit-in-32-bit stereo samples in-place on Core 1
 void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames);

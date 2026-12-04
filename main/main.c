@@ -646,6 +646,8 @@ static void audio_status_task(void *arg)
 
         audio_diag_t snapshot = audio_diag_take_interval();
         uint32_t sample_rate = sample_rate_snapshot();
+        dsp_engine_timing_t dsp_timing;
+        dsp_engine_get_timing(&dsp_timing, true);
         uint16_t fifo_min = snapshot.fifo_min == UINT16_MAX ? 0 : snapshot.fifo_min;
         uint32_t rx_delta = snapshot.rx_bytes_total - last_rx_bytes;
         uint32_t empty_gap_max_ms = snapshot.empty_sofs_max;
@@ -663,7 +665,9 @@ static void audio_status_task(void *arg)
                  "iso_incomplete=na fifo=%u..%u/%uB fifo_overrun_est=%lu "
                  "read_gap_max=%luus i2s_cushion_valid=%d "
                  "i2s_cushion_min_ms=%.2f stream_s=%.1f "
-                 "rate_applied=%lu rate_failed=%lu last_rate=%lu/%ld",
+                 "rate_applied=%lu rate_failed=%lu last_rate=%lu/%ld "
+                 "dsp_avg_us=%lu dsp_max_us=%lu dsp_budget_us=%lu "
+                 "rebuild_max_us=%lu",
                  audio_streaming,
                  (unsigned long)sample_rate,
                  (unsigned long)snapshot.rx_packets_total,
@@ -683,7 +687,11 @@ static void audio_status_task(void *arg)
                  (unsigned long)snapshot.rate_applied_interval,
                  (unsigned long)snapshot.rate_failed_interval,
                  (unsigned long)snapshot.last_failed_rate,
-                 (long)snapshot.last_rate_error);
+                 (long)snapshot.last_rate_error,
+                 (unsigned long)dsp_timing.dsp_avg_us,
+                 (unsigned long)dsp_timing.dsp_max_us,
+                 (unsigned long)dsp_timing.dsp_budget_us,
+                 (unsigned long)dsp_timing.rebuild_max_us);
 
         last_rx_bytes = snapshot.rx_bytes_total;
     }
