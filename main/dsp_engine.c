@@ -18,8 +18,8 @@ static dsp_preset_t pending_cfg;
 static portMUX_TYPE pending_cfg_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t pending_cfg_version;
 static uint32_t applied_cfg_version;
-static volatile uint32_t active_sample_rate = 48000;
-static volatile bool sr_dirty = false;
+static uint32_t active_sample_rate = 48000;
+static bool sr_dirty;
 static portMUX_TYPE output_gain_mux = portMUX_INITIALIZER_UNLOCKED;
 static float output_gain_l = 1.0f;
 static float output_gain_r = 1.0f;
@@ -177,17 +177,22 @@ void dsp_engine_init(uint32_t sample_rate)
     pending_cfg.stage.width = 1.0f;
     pending_cfg.stage.crossfeed = 0.0f;
 
+    portENTER_CRITICAL(&pending_cfg_mux);
     active_sample_rate = sample_rate;
+    sr_dirty = false;
     pending_cfg_version = 1;
     applied_cfg_version = 1;
+    portEXIT_CRITICAL(&pending_cfg_mux);
     rebuild_runtime_coeffs(sample_rate, true, &pending_cfg);
     ESP_LOGI(TAG, "DSP Engine initialized @ %lu Hz (15-band PEQ + Soundstage)", (unsigned long)sample_rate);
 }
 
 void dsp_engine_set_sample_rate(uint32_t sample_rate)
 {
+    portENTER_CRITICAL(&pending_cfg_mux);
     active_sample_rate = sample_rate;
     sr_dirty = true;
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_apply_preset(const dsp_preset_t *preset)
@@ -259,15 +264,17 @@ static inline float soft_limit(float x)
 
 void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
 {
-    bool sample_rate_changed = sr_dirty;
-    if (sample_rate_changed) {
-        sr_dirty = false;
-    }
-
+    uint32_t sample_rate;
+    bool sample_rate_changed;
     dsp_preset_t config_snapshot;
     uint32_t config_version;
     bool config_changed;
     portENTER_CRITICAL(&pending_cfg_mux);
+    sample_rate = active_sample_rate;
+    sample_rate_changed = sr_dirty;
+    if (sample_rate_changed) {
+        sr_dirty = false;
+    }
     config_version = pending_cfg_version;
     config_changed = config_version != applied_cfg_version;
     if (sample_rate_changed || config_changed) {
@@ -276,10 +283,10 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
     portEXIT_CRITICAL(&pending_cfg_mux);
 
     if (sample_rate_changed) {
-        rebuild_runtime_coeffs(active_sample_rate, true, &config_snapshot);
+        rebuild_runtime_coeffs(sample_rate, true, &config_snapshot);
         applied_cfg_version = config_version;
     } else if (config_changed) {
-        rebuild_runtime_coeffs(active_sample_rate, false, &config_snapshot);
+        rebuild_runtime_coeffs(sample_rate, false, &config_snapshot);
         applied_cfg_version = config_version;
     }
 
