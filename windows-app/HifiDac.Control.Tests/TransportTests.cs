@@ -40,6 +40,16 @@ public sealed class TransportTests
         Assert.Equal(expected, SerialPortCatalog.IsCdcDeviceId(pnpDeviceId));
     }
 
+    [Theory]
+    [InlineData("USB Serial Device (COM5)", "COM5")]
+    [InlineData("USB Serial Device (COM12)", "COM12")]
+    [InlineData("USB Serial Device", null)]
+    [InlineData("USB Serial Device (com3)", "COM3")]
+    public void ParsesComPortFromWindowsDeviceName(string deviceName, string? expected)
+    {
+        Assert.Equal(expected, SerialPortCatalog.ParsePortName(deviceName));
+    }
+
     private sealed class TestDuplexStream : Stream
     {
         private readonly Channel<byte[]> _incoming = Channel.CreateUnbounded<byte[]>();
