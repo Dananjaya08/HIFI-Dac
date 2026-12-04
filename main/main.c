@@ -667,7 +667,8 @@ static void audio_status_task(void *arg)
                  "i2s_cushion_min_ms=%.2f stream_s=%.1f "
                  "rate_applied=%lu rate_failed=%lu last_rate=%lu/%ld "
                  "dsp_avg_us=%lu dsp_max_us=%lu dsp_budget_us=%lu "
-                 "rebuild_max_us=%lu",
+                 "rebuild_max_us=%lu dsp_load_max_permille=%lu "
+                 "dsp_frames_max=%lu",
                  audio_streaming,
                  (unsigned long)sample_rate,
                  (unsigned long)snapshot.rx_packets_total,
@@ -691,7 +692,9 @@ static void audio_status_task(void *arg)
                  (unsigned long)dsp_timing.dsp_avg_us,
                  (unsigned long)dsp_timing.dsp_max_us,
                  (unsigned long)dsp_timing.dsp_budget_us,
-                 (unsigned long)dsp_timing.rebuild_max_us);
+                 (unsigned long)dsp_timing.rebuild_max_us,
+                 (unsigned long)dsp_timing.load_max_permille,
+                 (unsigned long)dsp_timing.frames_max);
 
         last_rx_bytes = snapshot.rx_bytes_total;
     }

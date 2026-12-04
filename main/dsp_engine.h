@@ -42,6 +42,8 @@ typedef struct {
     uint32_t rebuild_max_us;
     uint32_t last_frames;
     uint32_t rebuild_count;
+    uint32_t load_max_permille;
+    uint32_t frames_max;
 } dsp_engine_timing_t;
 
 void dsp_engine_init(uint32_t sample_rate);

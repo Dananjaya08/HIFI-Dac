@@ -43,13 +43,15 @@ static float cf_lp_r = 0.0f;
 static float buf_l[DSP_MAX_BLOCK_FRAMES];
 static float buf_r[DSP_MAX_BLOCK_FRAMES];
 
-static uint32_t dsp_avg_us;
+static uint32_t dsp_avg_us_x16;
 static uint32_t dsp_max_us;
 static uint32_t dsp_last_frames;
 static uint32_t dsp_last_budget_us;
 static uint32_t dsp_rebuild_max_us;
 static uint32_t dsp_rebuild_count;
 static uint32_t dsp_timing_initialized;
+static uint32_t dsp_load_max_permille;
+static uint32_t dsp_frames_max;
 
 static float clampf(float v, float lo, float hi)
 {
@@ -64,13 +66,14 @@ static uint32_t cycles_to_us(uint32_t cycles, uint32_t cpu_freq_hz)
     return cycles_per_us ? cycles / cycles_per_us : 0;
 }
 
-static void update_max(uint32_t *maximum, uint32_t value)
+static bool update_max(uint32_t *maximum, uint32_t value)
 {
     uint32_t current = __atomic_load_n(maximum, __ATOMIC_RELAXED);
     while (value > current &&
            !__atomic_compare_exchange_n(maximum, &current, value, false,
                                         __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
     }
+    return value > current;
 }
 
 static void calc_rbj_biquad(const peq_band_t *b, uint32_t fs, float coef[5])
@@ -267,7 +270,8 @@ void dsp_engine_get_timing(dsp_engine_timing_t *timing, bool reset_max)
 {
     if (!timing) return;
 
-    timing->dsp_avg_us = __atomic_load_n(&dsp_avg_us, __ATOMIC_RELAXED);
+    timing->dsp_avg_us =
+        __atomic_load_n(&dsp_avg_us_x16, __ATOMIC_RELAXED) >> 4;
     timing->dsp_max_us = reset_max
         ? __atomic_exchange_n(&dsp_max_us, 0, __ATOMIC_RELAXED)
         : __atomic_load_n(&dsp_max_us, __ATOMIC_RELAXED);
@@ -278,6 +282,12 @@ void dsp_engine_get_timing(dsp_engine_timing_t *timing, bool reset_max)
         : __atomic_load_n(&dsp_rebuild_max_us, __ATOMIC_RELAXED);
     timing->last_frames = __atomic_load_n(&dsp_last_frames, __ATOMIC_RELAXED);
     timing->rebuild_count = __atomic_load_n(&dsp_rebuild_count, __ATOMIC_RELAXED);
+    timing->load_max_permille = reset_max
+        ? __atomic_exchange_n(&dsp_load_max_permille, 0, __ATOMIC_RELAXED)
+        : __atomic_load_n(&dsp_load_max_permille, __ATOMIC_RELAXED);
+    timing->frames_max = reset_max
+        ? __atomic_exchange_n(&dsp_frames_max, 0, __ATOMIC_RELAXED)
+        : __atomic_load_n(&dsp_frames_max, __ATOMIC_RELAXED);
 }
 
 void dsp_engine_set_channel_gains(float left_gain, float right_gain)
@@ -423,23 +433,35 @@ void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
         offset += blk;
     }
 
+    // This cycle-counter interval is wall time, including interrupts and critical sections;
+    // dsp_max_us is therefore an upper bound on DSP execution time.
     uint32_t elapsed_us = cycles_to_us(
         esp_cpu_get_cycle_count() - dsp_start_cycles, cpu_freq_hz);
-    uint32_t avg_us = __atomic_load_n(&dsp_avg_us, __ATOMIC_RELAXED);
+    uint32_t elapsed_us_x16 = elapsed_us << 4;
+    uint32_t avg_us_x16 = __atomic_load_n(&dsp_avg_us_x16, __ATOMIC_RELAXED);
     if (dsp_timing_initialized == 0) {
-        avg_us = elapsed_us;
+        avg_us_x16 = elapsed_us_x16;
         dsp_timing_initialized = 1;
-    } else if (elapsed_us > avg_us) {
-        avg_us += (elapsed_us - avg_us) / 8;
+    } else if (elapsed_us_x16 > avg_us_x16) {
+        avg_us_x16 += (elapsed_us_x16 - avg_us_x16) / 8;
     } else {
-        avg_us -= (avg_us - elapsed_us) / 8;
+        avg_us_x16 -= (avg_us_x16 - elapsed_us_x16) / 8;
     }
-    __atomic_store_n(&dsp_avg_us, avg_us, __ATOMIC_RELAXED);
-    update_max(&dsp_max_us, elapsed_us);
-    __atomic_store_n(&dsp_last_frames, (uint32_t)num_frames, __ATOMIC_RELAXED);
     uint32_t last_frames = (uint32_t)num_frames;
     uint32_t budget_us = sample_rate
         ? (uint32_t)(((uint64_t)last_frames * 1000000U) / sample_rate)
         : 0;
+    uint32_t load_permille = 0;
+    if (budget_us != 0) {
+        uint64_t load = ((uint64_t)elapsed_us * 1000U) / budget_us;
+        load_permille = load > UINT32_MAX ? UINT32_MAX : (uint32_t)load;
+    }
+
+    __atomic_store_n(&dsp_avg_us_x16, avg_us_x16, __ATOMIC_RELAXED);
+    if (update_max(&dsp_max_us, elapsed_us)) {
+        __atomic_store_n(&dsp_frames_max, last_frames, __ATOMIC_RELAXED);
+    }
+    update_max(&dsp_load_max_permille, load_permille);
+    __atomic_store_n(&dsp_last_frames, last_frames, __ATOMIC_RELAXED);
     __atomic_store_n(&dsp_last_budget_us, budget_us, __ATOMIC_RELAXED);
 }
