@@ -50,6 +50,18 @@ public sealed class TransportTests
         Assert.Equal(expected, SerialPortCatalog.ParsePortName(deviceName));
     }
 
+    [Fact]
+    public void DisposedConnectionLifetimeIsReportedAsNotConnected()
+    {
+        var connectionLifetime = new CancellationTokenSource();
+        connectionLifetime.Dispose();
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            CdcSerialClient.CreateLinkedRequestLifetime(CancellationToken.None, connectionLifetime));
+
+        Assert.Contains("tidak terhubung", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class TestDuplexStream : Stream
     {
         private readonly Channel<byte[]> _incoming = Channel.CreateUnbounded<byte[]>();

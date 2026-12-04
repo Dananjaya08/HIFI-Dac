@@ -139,7 +139,6 @@ public partial class MainViewModel : ObservableValidator, IAsyncDisposable
                 throw new InvalidDataException("Perangkat tidak mengembalikan state lengkap.");
             }
 
-            _client.SeedUpdates(stateResponse.State);
             ApplyDeviceState(stateResponse.State);
             StatusMessage = $"Terhubung ke {SelectedPort.PortName}.";
         }
@@ -156,6 +155,20 @@ public partial class MainViewModel : ObservableValidator, IAsyncDisposable
     {
         await _client.DisconnectAsync();
         StatusMessage = "Terputus. Hubungkan ulang saat perangkat tersedia.";
+    }
+
+    public async Task LoadPresetAsync(int presetId, CancellationToken cancellationToken = default)
+    {
+        var response = await _client.SendRequestAsync(
+            CdcProtocol.LoadPresetRequest(presetId),
+            cancellationToken);
+        if (response is not StateResponse stateResponse)
+        {
+            throw new InvalidDataException("Perangkat tidak mengembalikan state setelah memuat preset.");
+        }
+
+        ApplyDeviceState(stateResponse.State);
+        StatusMessage = $"Preset {presetId} dimuat.";
     }
 
     partial void OnPreampDbChanged(double value)
@@ -238,6 +251,7 @@ public partial class MainViewModel : ObservableValidator, IAsyncDisposable
 
     private void ApplyDeviceState(AudioState state)
     {
+        _client.SeedUpdates(state);
         _applyingDeviceState = true;
         try
         {

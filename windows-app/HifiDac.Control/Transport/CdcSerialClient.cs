@@ -37,10 +37,11 @@ public sealed class CdcSerialClient : IAsyncDisposable
             throw;
         }
 
+        var connectionLifetime = new CancellationTokenSource();
+        _connectionLifetime = connectionLifetime;
         Volatile.Write(ref _transport, transport);
         _lastSendTimestamp = 0;
-        _connectionLifetime = new CancellationTokenSource();
-        _updatePump = Task.Run(() => RunUpdatePumpAsync(_connectionLifetime.Token));
+        _updatePump = Task.Run(() => RunUpdatePumpAsync(connectionLifetime.Token));
         ConnectionChanged?.Invoke(true);
     }
 
@@ -78,14 +79,28 @@ public sealed class CdcSerialClient : IAsyncDisposable
         {
             var transport = Volatile.Read(ref _transport)
                 ?? throw new InvalidOperationException("The DAC CDC port is not connected.");
-            using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                _connectionLifetime?.Token ?? CancellationToken.None);
+            using var linkedSource = CreateLinkedRequestLifetime(cancellationToken, _connectionLifetime);
             return await SendWithRetryAsync(transport, request, linkedSource.Token).ConfigureAwait(false);
         }
         finally
         {
             _requestGate.Release();
+        }
+    }
+
+    internal static CancellationTokenSource CreateLinkedRequestLifetime(
+        CancellationToken requestToken,
+        CancellationTokenSource? connectionLifetime)
+    {
+        try
+        {
+            return CancellationTokenSource.CreateLinkedTokenSource(
+                requestToken,
+                connectionLifetime?.Token ?? CancellationToken.None);
+        }
+        catch (ObjectDisposedException exception)
+        {
+            throw new InvalidOperationException("Tidak terhubung ke perangkat CDC.", exception);
         }
     }
 
