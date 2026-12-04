@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HifiDac.Control", "HifiDac.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HifiDac.Control.Tests", "HifiDac.Control.Tests\HifiDac.Control.Tests.csproj", "{ECB09448-AF7D-43B5-9413-14C10B43DE08}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HifiDac.App", "HifiDac.App\HifiDac.App.csproj", "{43B95C42-9829-40A0-8C99-16ECE97FB594}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -24,5 +26,9 @@ Global
 		{ECB09448-AF7D-43B5-9413-14C10B43DE08}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{ECB09448-AF7D-43B5-9413-14C10B43DE08}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{ECB09448-AF7D-43B5-9413-14C10B43DE08}.Release|Any CPU.Build.0 = Release|Any CPU
+		{43B95C42-9829-40A0-8C99-16ECE97FB594}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{43B95C42-9829-40A0-8C99-16ECE97FB594}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{43B95C42-9829-40A0-8C99-16ECE97FB594}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{43B95C42-9829-40A0-8C99-16ECE97FB594}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
