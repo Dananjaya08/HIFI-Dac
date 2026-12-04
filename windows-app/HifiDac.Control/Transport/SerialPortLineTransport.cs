@@ -9,7 +9,7 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
     private const int MaxResponseLineLength = 16 * 1024;
     private readonly byte[] _readBuffer = new byte[512];
     private readonly MemoryStream _partialLine = new();
-    private readonly Stream _stream;
+    private readonly Stream? _injectedStream;
     private readonly Action _discardInput;
     private SerialPort? _port;
     private int _readOffset;
@@ -24,13 +24,12 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
             DtrEnable = true,
             Handshake = Handshake.None
         };
-        _stream = _port.BaseStream;
         _discardInput = _port.DiscardInBuffer;
     }
 
     internal SerialPortLineTransport(Stream stream, Action discardInput)
     {
-        _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _injectedStream = stream ?? throw new ArgumentNullException(nameof(stream));
         _discardInput = discardInput ?? throw new ArgumentNullException(nameof(discardInput));
     }
 
@@ -54,9 +53,10 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
         {
             DiscardPendingInput();
             var bytes = Encoding.UTF8.GetBytes(request + "\n");
-            await _stream.WriteAsync(bytes, timeoutSource.Token).ConfigureAwait(false);
-            await _stream.FlushAsync(timeoutSource.Token).ConfigureAwait(false);
-            return await ReadLineAsync(_stream, timeoutSource.Token).ConfigureAwait(false);
+            var stream = GetStream();
+            await stream.WriteAsync(bytes, timeoutSource.Token).ConfigureAwait(false);
+            await stream.FlushAsync(timeoutSource.Token).ConfigureAwait(false);
+            return await ReadLineAsync(stream, timeoutSource.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -81,7 +81,7 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
         }
         else
         {
-            _stream.Dispose();
+            _injectedStream?.Dispose();
         }
         _partialLine.Dispose();
         return ValueTask.CompletedTask;
@@ -93,6 +93,13 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
         _readOffset = 0;
         _readCount = 0;
         _discardInput();
+    }
+
+    private Stream GetStream()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _injectedStream ?? (_port?.BaseStream
+            ?? throw new InvalidOperationException("The serial port must be open before exchanging CDC lines."));
     }
 
     private async Task<string> ReadLineAsync(Stream stream, CancellationToken cancellationToken)
