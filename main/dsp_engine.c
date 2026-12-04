@@ -13,9 +13,11 @@ static const char *TAG = "dsp_engine";
 
 #define DSP_MAX_BLOCK_FRAMES 256
 
-// Active configuration (written by Core 0, copied on dirty flag by Core 1)
+// Target configuration is shared with control tasks; runtime state stays on Core 1.
 static dsp_preset_t pending_cfg;
-static volatile bool cfg_dirty = false;
+static portMUX_TYPE pending_cfg_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t pending_cfg_version;
+static uint32_t applied_cfg_version;
 static volatile uint32_t active_sample_rate = 48000;
 static volatile bool sr_dirty = false;
 static portMUX_TYPE output_gain_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -127,13 +129,11 @@ static void calc_rbj_biquad(const peq_band_t *b, uint32_t fs, float coef[5])
     coef[4] = (float)(a2 / a0);
 }
 
-static void rebuild_runtime_coeffs(uint32_t fs, bool clear_state)
+static void rebuild_runtime_coeffs(uint32_t fs, bool clear_state,
+                                   const dsp_preset_t *config)
 {
-    dsp_preset_t local_cfg;
-    memcpy(&local_cfg, &pending_cfg, sizeof(dsp_preset_t));
-
-    preamp_linear = powf(10.0f, clampf(local_cfg.preamp_db, -18.0f, 6.0f) / 20.0f);
-    active_stage = local_cfg.stage;
+    preamp_linear = powf(10.0f, clampf(config->preamp_db, -18.0f, 6.0f) / 20.0f);
+    active_stage = config->stage;
     active_stage.width = clampf(active_stage.width, 0.0f, 1.6f);
     active_stage.crossfeed = clampf(active_stage.crossfeed, 0.0f, 0.6f);
 
@@ -142,9 +142,9 @@ static void rebuild_runtime_coeffs(uint32_t fs, bool clear_state)
     cf_lp_a = expf(-2.0f * (float)M_PI * fc / (float)fs);
 
     for (int i = 0; i < PEQ_MAX_BANDS; i++) {
-        calc_rbj_biquad(&local_cfg.bands[i], fs, biquad_coeffs[i]);
-        band_active[i] = local_cfg.bands[i].enabled &&
-                         !((local_cfg.bands[i].type <= PEQ_HIGH_SHELF) && fabsf(local_cfg.bands[i].gain_db) < 0.05f);
+        calc_rbj_biquad(&config->bands[i], fs, biquad_coeffs[i]);
+        band_active[i] = config->bands[i].enabled &&
+                         !((config->bands[i].type <= PEQ_HIGH_SHELF) && fabsf(config->bands[i].gain_db) < 0.05f);
         if (clear_state) {
             biquad_w_l[i][0] = 0.0f;
             biquad_w_l[i][1] = 0.0f;
@@ -178,7 +178,9 @@ void dsp_engine_init(uint32_t sample_rate)
     pending_cfg.stage.crossfeed = 0.0f;
 
     active_sample_rate = sample_rate;
-    rebuild_runtime_coeffs(sample_rate, true);
+    pending_cfg_version = 1;
+    applied_cfg_version = 1;
+    rebuild_runtime_coeffs(sample_rate, true, &pending_cfg);
     ESP_LOGI(TAG, "DSP Engine initialized @ %lu Hz (15-band PEQ + Soundstage)", (unsigned long)sample_rate);
 }
 
@@ -191,34 +193,44 @@ void dsp_engine_set_sample_rate(uint32_t sample_rate)
 void dsp_engine_apply_preset(const dsp_preset_t *preset)
 {
     if (!preset) return;
+    portENTER_CRITICAL(&pending_cfg_mux);
     memcpy(&pending_cfg, preset, sizeof(dsp_preset_t));
-    cfg_dirty = true;
+    pending_cfg_version++;
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_get_preset(dsp_preset_t *out_preset)
 {
     if (!out_preset) return;
+    portENTER_CRITICAL(&pending_cfg_mux);
     memcpy(out_preset, &pending_cfg, sizeof(dsp_preset_t));
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_set_band(uint8_t band_idx, const peq_band_t *band)
 {
     if (band_idx >= PEQ_MAX_BANDS || !band) return;
+    portENTER_CRITICAL(&pending_cfg_mux);
     pending_cfg.bands[band_idx] = *band;
-    cfg_dirty = true;
+    pending_cfg_version++;
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_set_preamp(float preamp_db)
 {
+    portENTER_CRITICAL(&pending_cfg_mux);
     pending_cfg.preamp_db = clampf(preamp_db, -18.0f, 6.0f);
-    cfg_dirty = true;
+    pending_cfg_version++;
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_set_stage(const soundstage_cfg_t *stage)
 {
     if (!stage) return;
+    portENTER_CRITICAL(&pending_cfg_mux);
     pending_cfg.stage = *stage;
-    cfg_dirty = true;
+    pending_cfg_version++;
+    portEXIT_CRITICAL(&pending_cfg_mux);
 }
 
 void dsp_engine_set_channel_gains(float left_gain, float right_gain)
@@ -247,13 +259,28 @@ static inline float soft_limit(float x)
 
 void dsp_engine_process_i32(int32_t *interleaved_lr, size_t num_frames)
 {
-    if (sr_dirty) {
+    bool sample_rate_changed = sr_dirty;
+    if (sample_rate_changed) {
         sr_dirty = false;
-        cfg_dirty = false;
-        rebuild_runtime_coeffs(active_sample_rate, true);
-    } else if (cfg_dirty) {
-        cfg_dirty = false;
-        rebuild_runtime_coeffs(active_sample_rate, false);
+    }
+
+    dsp_preset_t config_snapshot;
+    uint32_t config_version;
+    bool config_changed;
+    portENTER_CRITICAL(&pending_cfg_mux);
+    config_version = pending_cfg_version;
+    config_changed = config_version != applied_cfg_version;
+    if (sample_rate_changed || config_changed) {
+        memcpy(&config_snapshot, &pending_cfg, sizeof(config_snapshot));
+    }
+    portEXIT_CRITICAL(&pending_cfg_mux);
+
+    if (sample_rate_changed) {
+        rebuild_runtime_coeffs(active_sample_rate, true, &config_snapshot);
+        applied_cfg_version = config_version;
+    } else if (config_changed) {
+        rebuild_runtime_coeffs(active_sample_rate, false, &config_snapshot);
+        applied_cfg_version = config_version;
     }
 
     const float inv_scale = 1.0f / 2147483648.0f;
