@@ -1,5 +1,6 @@
 using System.IO.Ports;
 using System.Text;
+using System.IO;
 
 namespace HifiDac.Control.Transport;
 
@@ -8,9 +9,12 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
     private const int MaxResponseLineLength = 16 * 1024;
     private readonly byte[] _readBuffer = new byte[512];
     private readonly MemoryStream _partialLine = new();
+    private readonly Stream _stream;
+    private readonly Action _discardInput;
     private SerialPort? _port;
     private int _readOffset;
     private int _readCount;
+    private bool _disposed;
 
     public SerialPortLineTransport(string portName)
     {
@@ -20,6 +24,14 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
             DtrEnable = true,
             Handshake = Handshake.None
         };
+        _stream = _port.BaseStream;
+        _discardInput = _port.DiscardInBuffer;
+    }
+
+    internal SerialPortLineTransport(Stream stream, Action discardInput)
+    {
+        _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _discardInput = discardInput ?? throw new ArgumentNullException(nameof(discardInput));
     }
 
     public Task OpenAsync(CancellationToken cancellationToken = default)
@@ -34,37 +46,53 @@ public sealed class SerialPortLineTransport : IAsyncDisposable
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        var port = _port ?? throw new ObjectDisposedException(nameof(SerialPortLineTransport));
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
 
         try
         {
+            DiscardPendingInput();
             var bytes = Encoding.UTF8.GetBytes(request + "\n");
-            await port.BaseStream.WriteAsync(bytes, timeoutSource.Token).ConfigureAwait(false);
-            await port.BaseStream.FlushAsync(timeoutSource.Token).ConfigureAwait(false);
-            return await ReadLineAsync(port.BaseStream, timeoutSource.Token).ConfigureAwait(false);
+            await _stream.WriteAsync(bytes, timeoutSource.Token).ConfigureAwait(false);
+            await _stream.FlushAsync(timeoutSource.Token).ConfigureAwait(false);
+            return await ReadLineAsync(_stream, timeoutSource.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _partialLine.SetLength(0);
-            _readOffset = 0;
-            _readCount = 0;
-            port.DiscardInBuffer();
+            DiscardPendingInput();
             throw new TimeoutException($"No CDC response was received within {timeout.TotalMilliseconds:0} ms.");
+        }
+        catch (TimeoutException)
+        {
+            DiscardPendingInput();
+            throw;
         }
     }
 
     public ValueTask DisposeAsync()
     {
+        _disposed = true;
         var port = Interlocked.Exchange(ref _port, null);
         if (port is not null)
         {
             port.Close();
             port.Dispose();
         }
+        else
+        {
+            _stream.Dispose();
+        }
         _partialLine.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    private void DiscardPendingInput()
+    {
+        _partialLine.SetLength(0);
+        _readOffset = 0;
+        _readCount = 0;
+        _discardInput();
     }
 
     private async Task<string> ReadLineAsync(Stream stream, CancellationToken cancellationToken)

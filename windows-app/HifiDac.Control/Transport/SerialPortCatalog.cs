@@ -22,10 +22,13 @@ public static class SerialPortCatalog
                 device["Name"]?.ToString() ?? string.Empty,
                 device["PNPDeviceID"]?.ToString() ?? string.Empty))
             .Where(port => port.PortName.StartsWith("COM", StringComparison.OrdinalIgnoreCase) &&
-                           port.PnpDeviceId.Contains(CdcHardwareId, StringComparison.OrdinalIgnoreCase))
+                           IsCdcDeviceId(port.PnpDeviceId))
             .OrderBy(port => port.PortName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    internal static bool IsCdcDeviceId(string pnpDeviceId) =>
+        pnpDeviceId.Contains(CdcHardwareId, StringComparison.OrdinalIgnoreCase);
 
     public static IReadOnlyList<string> GetManualPortNames()
     {
