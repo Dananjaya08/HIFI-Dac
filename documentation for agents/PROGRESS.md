@@ -1,8 +1,17 @@
 # Project Progress & Roadmap
 
-## Current Status Snapshot (2026-11-30)
+## Current Status Snapshot (2026-12-06)
 
-The stable firmware profile is **UAC2, stereo packed PCM24 in 3-byte subslots at 44.1 and 48 kHz, adaptive isochronous OUT without feedback**, with a 32-bit I2S/DSP path and CDC active. Its PID is `0x8104`. The user reports successful Windows shared/exclusive and Android playback, plus repeated 48↔44.1 kHz switching.
+Status di bawah merujuk HEAD cabang berikut: `main` `31f96764e9cf75ef32f5bc2a08056b615111df00`, `feature/dsp-smoothing` `9240558f211a155c56daa7fc0d1ed9b4d0aabc27`, `feature/windows-app` `21277b7c8183fb35ae17b740342b52c15435132e`, dan `exp/uac2-96k` `fc2a13ce1b3e261290109f6fadea32c5ac0474ee`.
+
+| Branch | Tujuan dan status per 2026-12-06 |
+|---|---|
+| `main` (`31f9676`) | Stabil: UAC2 stereo packed PCM24 dalam subslot 3-byte, 44.1/48 kHz, adaptive OUT tanpa feedback, CDC aktif, PID `0x8104`. Pengguna melaporkan playback Windows shared/exclusive dan Android, termasuk perpindahan 44.1/48 kHz. |
+| `feature/dsp-smoothing` (`9240558`) | Perubahan race-safe konfigurasi DSP, cycle timing, dan metrik beban sudah terbuild; **belum dites perangkat**. Belum ada smoothing gain atau PEQ. |
+| `feature/windows-app` (`21277b7`) | Lapisan CDC/serial dan WPF untuk koneksi, state, 15 band, preamp, dan stage sudah terbuild; **belum dites perangkat**. Grafik respons frekuensi dan UI preset belum dikerjakan. |
+| `exp/uac2-96k` (`fc2a13c`) | Eksperimen 88.2/96 kHz PID `0x8200`, ditunda; jangan flash untuk penggunaan stabil atau app Windows. |
+
+**Laporan tes pengguna untuk `main`** (`31f9676`, tag `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2`): Windows shared/exclusive dan Android berfungsi menurut pengguna. Tes pemutar Mornye shared 48 kHz dilaporkan tidak mengalami “taser” sejak sehari sebelum 2026-12-06; sesi Spotify 22+ menit sebelumnya juga dilaporkan bersih. Ini laporan pengguna, bukan pengukuran independen. Hasil perangkat untuk `feature/dsp-smoothing` dan `feature/windows-app` belum tersedia.
 
 ### Stable Audio Diagnostics Hardening (2026-12-02)
 
@@ -35,7 +44,7 @@ The stable firmware profile is **UAC2, stereo packed PCM24 in 3-byte subslots at
 - The driver-free installation goal is met: Windows binds the Microsoft UAC2 class driver. The user confirms that PID `0x8104` is detected and plays normally in Windows shared and exclusive modes and on Android; repeated rate switching also works.
 - Android mixer playback, Windows exclusive playback, and user-confirmed Windows shared playback show the firmware/DAC path can work. In `cap3` with PID `0x8100`, no audio stream starts during the earlier shared-attempt portion, while a later portion does start one. After changing to PID `0x8101`, the user confirmed shared-mode audio. This supports the endpoint-cache hypothesis; the exact mechanism is not independently verified.
 - Microsoft’s USB Audio 2.0 driver documentation lists Type-I PCM and adaptive OUT support. The earlier baseline advertised PCM16/48 kHz adaptive OUT, so lack of an explicit feedback endpoint alone is not evidence of a defect.
-- The stable profile is PID `0x8104` with 44.1/48 kHz packed PCM24. Preserve it as the baseline; do not describe it as a candidate awaiting host validation.
+- The stable profile on `main` (`31f9676`) is PID `0x8104` with 44.1/48 kHz packed PCM24. Preserve it as the baseline; it is no longer a candidate awaiting host validation.
 
 ### FIFO Capacity Hypothesis (Not Confirmed)
 
@@ -102,11 +111,14 @@ These are product targets, separate from the current 16-bit/48 kHz diagnostic pr
 - Repository ini awalnya belum terdeteksi sebagai Git repository. Atas persetujuan pengguna, Git telah diinisialisasi pada 2026-11-28 dan baseline commit awal sedang disiapkan; mulai sekarang checkpoint tersebut dapat dipakai sebagai titik pemulihan.
 - Lihat [README.md](./README.md) untuk aturan lengkap; setelah build/flash tetap verifikasi hardware sebelum menyatakan masalah selesai.
 
-## Phase 2: Core 1 DSP Engine & Flash Presets — ✅ Compiled (Hardware Test Pending)
+## Phase 2: Core 1 DSP Engine & Flash Presets
 - [x] Implementasi `dsp_engine.c` (15-band RBJ PEQ + `esp-dsp` SIMD, M-S Width, Crossfeed, Preamp + Soft Limiter)
 - [x] Implementasi `preset_nvs.c` (10 slot preset di NVS Flash + 5 preset bawaan)
 - [x] Integrasi JSON command parser penuh (`cdc_protocol.c` + `espressif/cjson`) di `cdc_control_task`
-- [x] Build sukses (`esp32s3_usb_dac.bin` 287 KB)
+- [x] Konfigurasi preset race-safe: snapshot/version dan handoff sample-rate melalui `pending_cfg_mux` (`24d06a0`, `6083bcf`, `feature/dsp-smoothing` @ `9240558`)
+- [x] Telemetri cycle timing dan metrik beban DSP per pemanggilan (`ce14d5a`, `9240558`, `feature/dsp-smoothing`)
+- [ ] Smoothing gain dan PEQ belum dikerjakan.
+- **Status perubahan branch DSP:** terbuild, belum dites perangkat (`feature/dsp-smoothing` @ `9240558`). Firmware `main` @ `31f9676` tetap profil stabil.
 
 ## Phase 3: Hardware UI (OLED I2C + 4 Tombol) — ✅ Compiled (Hardware Test Pending)
 - [x] Driver I2C OLED SSD1306/SSD1315 (`oled_ui.c`, 128×64 @ `GPIO 8/9`, 400 kHz)
@@ -114,6 +126,26 @@ These are product targets, separate from the current 16-bit/48 kHz diagnostic pr
 - [x] Halaman Home (Sample Rate/Bit, Status Play/Idle, Volume, Preset, Soundstage) + Menu (Preset, Soundstage, Preamp, 15-Band PEQ, Save Flash)
 - [x] Build sukses (`esp32s3_usb_dac.bin` 313 KB)
 
-## Phase 4: Companion Apps (Desktop & Android) — ⏳ Pending
-- [ ] WebSerial / Desktop App (easy control: 15-band PEQ with only Filter/Frequency/Q/Gain, Soundstage, Presets)
-- [ ] Android App (USB OTG Serial controller)
+## Phase 4: Companion Apps
+
+### Windows app (`feature/windows-app` @ `21277b7`)
+- [x] Serial CDC/protocol layer terpisah dari UI, coalescing update, retry/timeout, stale response handling, port WMI dan fallback port manual (`d6ae278`, `2d6cb2d`, `944ae84`, `7168ec2`, `21277b7`).
+- [x] WPF/MVVM: koneksi, baca state saat connect, tabel 15 band, preamp dan stage (`2fd0cce`).
+- [ ] Grafik respons frekuensi belum dikerjakan.
+- [ ] UI list/load/save preset belum dikerjakan.
+- **Status:** terbuild, belum dites perangkat. Build Release terakhir yang tercatat: 17 tes unit lulus, 0 warning; lihat [README.md](./README.md). Firmware untuk app adalah `main` @ `31f9676` (PID `0x8104`), bukan `exp/uac2-96k`.
+
+### Android app
+- [ ] Aplikasi Android USB OTG Serial controller belum dikerjakan.
+
+## Roadmap berikutnya
+
+Urutan pekerjaan DSP yang belum dikerjakan pada `feature/dsp-smoothing` @ `9240558`:
+1. Smoothing gain.
+2. Smoothing PEQ memakai crossfade dua rantai filter; implementasi biquad yang digunakan adalah Direct Form II, sehingga jangan menginterpolasi koefisien langsung dengan state lama.
+3. Limiter dan pembacaan puncak melalui CDC.
+4. Mode bypass.
+5. Tes DSP di PC.
+6. Filter digital (ditunda).
+
+Pekerjaan tambahan yang belum selesai: underrun recovery dengan ramp ke senyap lalu re-prefill; perbaikan UI OLED; dan evaluasi `save_preset` saat playback karena perintah ini commit ke flash dan dapat berisiko menimbulkan klik. App Windows tetap harus dilengkapi grafik lalu UI preset sebelum pekerjaan Android dipertimbangkan.

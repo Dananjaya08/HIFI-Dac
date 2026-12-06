@@ -32,7 +32,8 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - The exclusive capture contains audio isochronous OUT transfers. An inspected completion reported 10 packets and `iso_error_count=0`.
 - Windows' registered DAC endpoint returned a shared-engine mix format of WAVEFORMATEXTENSIBLE stereo 48 kHz, 32-bit IEEE float. This is the Windows mix format, not the USB wire format; the USB stream at the time was PCM16/48 kHz.
 - A read-only snapshot showed Realtek as the Windows Console and Multimedia default endpoint. The user reports selecting PCM5102A for playback; the snapshot does not prove which endpoint a particular app used at capture time. A system-output USB capture has not yet been collected.
-- Windows' friendly endpoint name has appeared as `PCM5102A 24bit/96kHz Out`, while earlier USB descriptor strings reflected older test profiles. The current candidate descriptor string is `PCM5102A 24bit packed 44.1/48kHz Test`. Do not infer active USB capabilities from a possibly cached Windows friendly name.
+- Windows' friendly endpoint name has appeared as `PCM5102A 24bit/96kHz Out`, while USB descriptor strings reflected different test profiles. The string `PCM5102A 24bit packed 44.1/48kHz Test` was used for the packed-PCM24 44.1/48 kHz profile and is historical, not a pending candidate descriptor. Do not infer active USB capabilities from a possibly cached Windows friendly name.
+- **User report, 2026-12-06 (`main` @ `31f9676`, tag `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2`):** Mornye shared playback at 48 kHz was reported without “taser” since 2026-12-05; a prior Spotify session of 22+ minutes was also reported without it. These are user observations, not independently captured measurements.
 
 ## Interpretation Rules
 
@@ -56,6 +57,22 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 - Do not install a vendor driver; the Microsoft inbox UAC2 driver is already bound.
 - Do not change descriptors speculatively. The PID experiment is consistent with stale Windows endpoint state, but does not prove the mechanism; collect a post-change USBPcap or serial RX log if further verification is needed.
 - Earlier explicit-feedback experiments did not deliver audio on Android; custom UAC1 work caused enumeration/UI failures. See [PROGRESS.md](./PROGRESS.md) for the detailed history.
+
+## DSP Decisions and Limits
+
+- On `feature/dsp-smoothing` @ `9240558`, DSP configuration snapshots and timing/load telemetry are implemented and built, but not tested on hardware. No gain or PEQ smoothing is implemented yet.
+- The `dsps_biquad_f32_ansi` recurrence used by the firmware is Direct Form II: `w[n] = x[n] - a1*w[n-1] - a2*w[n-2]`, then `y[n] = b0*w[n] + b1*w[n-1] + b2*w[n-2]`. Abruptly changing coefficients while retaining the old internal states can make a transient; the selected future PEQ transition design is two filter chains with separate states and a crossfade. This is a design decision, not an implemented feature.
+- DSP clamp limits finite PEQ values to frequency `15..0.45×fs`, gain `-15..+15 dB`, and Q `0.2..15`; preamp/stage have their own limits. The `clampf` implementation only compares lower/upper bounds and does not sanitize NaN. Do not claim that clamping prevents NaN.
+
+## Windows App Implementation Notes
+
+- In `feature/windows-app` @ `21277b7`, WMI `Win32_PnPEntity.DeviceID`/`PNPDeviceID` identifies the device; it is not the COM port name. CDC discovery filters VID/PID in `PNPDeviceID` and extracts `(COMn)` from the WMI `Name` property. A device's `DeviceID` must not be passed as `SerialPort.PortName`.
+- The app branch is built but has not been tested with the DAC. The WPF connection/editor, protocol and serial logic exist; response graph and preset UI remain unimplemented.
+
+## Build and Baseline Notes
+
+- ESP-IDF builds may append generated comment blocks to `sdkconfig`. Before a source-only commit, inspect `git diff -- sdkconfig`; do not commit build-generated changes. Restore only known build-generated changes, not unrelated user edits.
+- The old tag `baseline/uac2-pcm24-packed-44k-48k-pid8104` points to `668428cfac703bba95e021dc9607c1e8cba017c5`. The newer tag `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2` points to `main` commit `31f96764e9cf75ef32f5bc2a08056b615111df00`. Do not move or delete the old tag.
 
 ## Known Issue: Android Volume Indication (Low Priority, Undiagnosed)
 
