@@ -20,7 +20,7 @@ Hash lengkap branch/tag dan langkah pemulihan ada di [HANDOVER.md](./documentati
 
 ## App Windows
 
-Source app berada di [`windows-app/`](./windows-app/), terpisah dari firmware. Memerlukan .NET 8 SDK untuk build dan test:
+Source app berada di [`windows-app/` pada branch `feature/windows-app`](https://github.com/Dananjaya08/HIFI-Dac/tree/feature/windows-app/windows-app), terpisah dari firmware. Switch ke branch app dari worktree bersih sebelum build; app tidak disertakan pada branch dokumentasi ini. Memerlukan .NET 8 SDK:
 
 ```powershell
 dotnet build .\windows-app\HifiDac.sln -c Release

@@ -17,7 +17,7 @@ Tag baseline lama `baseline/uac2-pcm24-packed-44k-48k-pid8104` menunjuk `668428c
 
 | Dokumen | Isi |
 |---|---|
-| [HANDOVER.md](./HANDOVER.md) | Panduan serah-terima lengkap: branch, hardware, build/flash, status fitur, risiko, dan tes tertunda. |
+| [HANDOVER.md](./HANDOVER.md) | Panduan serah-terima lengkap (bagian a–m): branch, hardware, build/flash, status fitur, risiko, dan tes tertunda. |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Arsitektur firmware/DSP, konkurensi, telemetri, dan app Windows. |
 | [PROTOCOL.md](./PROTOCOL.md) | Seluruh perintah CDC JSON, framing, respons, rentang input dan batas API. |
 | [PROGRESS.md](./PROGRESS.md) | Snapshot status terbaru dan riwayat eksperimen/tes. |
@@ -68,7 +68,7 @@ Profil ini tidak menyediakan CDC control pada USB native dan bukan baseline pema
 
 ## App Windows
 
-App terpisah di [`../windows-app/`](../windows-app/), WPF/MVVM, .NET 8, `CommunityToolkit.Mvvm`, `System.IO.Ports`, dan WMI. Build/test:
+App terpisah di [`windows-app/` pada branch `feature/windows-app`](https://github.com/Dananjaya08/HIFI-Dac/tree/feature/windows-app/windows-app), WPF/MVVM, .NET 8, `CommunityToolkit.Mvvm`, `System.IO.Ports`, dan WMI. Switch ke branch app dari worktree bersih sebelum menjalankan perintah build/test:
 
 ```powershell
 dotnet build .\windows-app\HifiDac.sln -c Release

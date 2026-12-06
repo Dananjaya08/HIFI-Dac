@@ -151,7 +151,7 @@ ACK `{"ok":true}` untuk `m` numeric, atau `missing_m`. Mode OLED yang didokument
 
 | Nilai | Rentang input yang digunakan app/dokumen | Yang benar-benar dicek/clamp firmware |
 |---|---:|---|
-| Band index | Integer 0–14 | `cdc_protocol.c` memeriksa `valueint` 0–14. |
+| Band index | Integer 0–14 | `cdc_protocol.c` memeriksa nilai numeric `valueint` 0–14, tetapi tidak menolak nilai pecahan secara eksplisit; app harus mengirim integer. |
 | Filter type | 0=Peaking, 1=Low Shelf, 2=High Shelf, 3=Low Pass, 4=High Pass | Tidak ada validasi enum. Cast ke `uint8_t`; tipe tidak dikenal menghasilkan identitas di `calc_rbj_biquad`. |
 | Frequency | 20–20,000 Hz | `cdc_protocol.c` tidak validasi; kalkulasi biquad clamp `15..0.45×fs`. |
 | Gain PEQ | −12..+12 dB | Tidak divalidasi CDC; biquad clamp −15..+15 dB. Untuk peaking/shelf, `abs(gain)<0.05 dB` menghasilkan identitas. |
@@ -159,7 +159,7 @@ ACK `{"ok":true}` untuk `m` numeric, atau `missing_m`. Mode OLED yang didokument
 | Preamp | −18..+6 dB | Setter DSP clamp −18..+6 dB. |
 | Stage width | 0..1.6 | Runtime DSP clamp 0..1.6. |
 | Stage crossfeed | 0..0.6 | Runtime DSP clamp 0..0.6. |
-| Preset id | 0..9 | Divalidasi CDC terhadap 10 slot. |
+| Preset id | Integer 0..9 | `valueint` diperiksa terhadap 10 slot; app harus mengirim integer. |
 
 `calc_rbj_biquad` memulai dari koefisien identitas. Jika band disabled, `fs=0`, atau tipe tidak diketahui, fungsi kembali tanpa membentuk filter baru. Clamp membatasi nilai finite di luar rentang; `clampf` sendiri bukan pemeriksaan NaN. `set_peq` menyimpan angka input, response ACK tidak berisi nilai normalisasi, dan `get_state` mengembalikan preset target—bukan salinan koefisien runtime setelah clamp.
 

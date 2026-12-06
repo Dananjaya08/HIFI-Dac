@@ -4,6 +4,8 @@ This file stores durable, evidence-backed facts and decisions. Use [PROGRESS.md]
 
 ## Current Stable Firmware Profile
 
+Status terbaru diverifikasi 2026-12-06; klaim tentang firmware stabil di bagian ini merujuk `main` @ `31f96764e9cf75ef32f5bc2a08056b615111df00`, kecuali disebut sebagai riwayat/branch lain.
+
 - Stable USB profile: UAC2 Type-I stereo packed PCM24, 3-byte subslots, 44.1/48 kHz, adaptive isochronous OUT, no feedback endpoint, with CDC active. The user reports successful Windows shared/exclusive and Android playback, plus repeated rate switching.
 - Stable device PID is `0x8104` (VID:PID `303A:8104`); serial remains `S3DAC-0001`.
 - UAC2 audio control is interface 0. Audio streaming is interface 1: alt 0 is idle; alt 1 uses OUT endpoint `0x01`. CDC-ACM occupies interfaces 2-3.
