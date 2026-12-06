@@ -7,14 +7,14 @@ ESP-IDF v6.1 firmware for an ESP32-S3 N16R8 USB DAC using a PCM5102A, plus a sep
 - **Terverifikasi perangkat — `main` (`31f9676`, `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2`):** UAC2 stereo packed PCM24 (3-byte subslot), 44.1/48 kHz, adaptive isochronous OUT, tanpa feedback, CDC aktif, PID `0x8104`. Pengguna melaporkan playback Windows shared/exclusive dan Android berjalan, termasuk perpindahan 44.1/48 kHz. Tes Mornye shared 48 kHz dilaporkan tanpa “taser” sejak 2026-12-05; sesi Spotify 22+ menit sebelumnya juga dilaporkan bersih.
 - **Terbuild, belum dites perangkat — `feature/dsp-smoothing` (`9240558`):** perubahan race-safe konfigurasi DSP dan telemetri waktu/beban DSP. USB/UAC2/I2S tetap mengikuti baseline `main`. Belum dites perangkat.
 - **Terbuild, belum dites perangkat — `feature/windows-app` (`21277b7`):** aplikasi Windows WPF, tabel PEQ, koneksi CDC dan pembacaan state; belum ada grafik respons maupun UI preset. Belum dites perangkat.
-- **Eksperimen ditunda — `exp/uac2-96k` (`fc2a13c`):** PID `0x8200`, menambahkan eksperimen 88.2/96 kHz. Jangan flash untuk penggunaan stabil atau app Windows; pengujian perangkat yang cukup untuk menyatakan dukungan tidak tersedia.
+- **Eksperimen ditunda — `exp/uac2-96k` (`fc2a13c`):** PID `0x8200`, mendukung 88.2 kHz (44.1/48/88.2). Target produk 96 kHz ditunda dan belum diimplementasikan. Jangan flash untuk penggunaan stabil atau app Windows; pengujian perangkat yang cukup untuk menyatakan dukungan tidak tersedia.
 
 | Cabang | HEAD | Tujuan dan status | Firmware untuk tujuan tersebut |
 |---|---|---|---|
 | `main` | `31f9676` | Profil stabil; terverifikasi perangkat | Gunakan untuk pemakaian harian. |
 | `feature/dsp-smoothing` | `9240558` | Pengembangan/telemetri DSP; terbuild, belum dites perangkat | Gunakan hanya untuk tes DSP setelah menyetujui flash; PID tetap `0x8104`. |
 | `feature/windows-app` | `21277b7` | Aplikasi Windows; terbuild, belum dites perangkat | Branch ini tidak mengubah firmware. Untuk app gunakan firmware stabil `main` dengan PID `0x8104`. |
-| `exp/uac2-96k` | `fc2a13c` | Eksperimen 88.2/96 kHz; ditunda | **Jangan flash untuk penggunaan app/stabil**; PID `0x8200`. |
+| `exp/uac2-96k` | `fc2a13c` | Eksperimen 88.2 kHz (44.1/48/88.2); target produk 96 kHz ditunda dan belum diimplementasikan | **Jangan flash untuk penggunaan app/stabil**; PID `0x8200`. |
 
 Hash lengkap branch/tag dan langkah pemulihan ada di [HANDOVER.md](./documentation%20for%20agents/HANDOVER.md).
 

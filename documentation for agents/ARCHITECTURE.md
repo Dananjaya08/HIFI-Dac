@@ -108,7 +108,7 @@ SerialPortCatalog -> Win32_PnPEntity (WMI) + manual COM fallback
 
 ## 8. Batas anggaran CPU
 
-Dokumentasi lama pernah memperkirakan total load `<25%` pada 96 kHz dan memberikan estimasi persen per tahap. Angka tersebut bukan hasil pengukuran terverifikasi dan **tidak berlaku sebagai bukti performa**. Profil stabil `main` hanya 44.1/48 kHz; 88.2/96 kHz masih eksperimen. Untuk pengembangan DSP, gunakan `dsp_load_max_permille` dan ukuran blok di `dsp_frames_max`, lalu uji pada perangkat dengan logging status. Belum ada hasil perangkat pada branch DSP yang dapat mendukung klaim headroom CPU.
+Dokumentasi lama pernah memperkirakan total load `<25%` pada 96 kHz dan memberikan estimasi persen per tahap. Angka tersebut bukan hasil pengukuran terverifikasi dan **tidak berlaku sebagai bukti performa**. Profil stabil `main` hanya 44.1/48 kHz; `exp/uac2-96k` mendukung 44.1/48/88.2 kHz, sedangkan 96 kHz adalah target produk yang ditunda dan belum diimplementasikan. Untuk pengembangan DSP, gunakan `dsp_load_max_permille` dan ukuran blok di `dsp_frames_max`, lalu uji pada perangkat dengan logging status. Belum ada hasil perangkat pada branch DSP yang dapat mendukung klaim headroom CPU.
 
 ## Referensi
 

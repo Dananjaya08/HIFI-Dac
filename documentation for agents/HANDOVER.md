@@ -33,7 +33,7 @@ Status branch/tag diverifikasi 2026-12-06.
 | `main` | `31f96764e9cf75ef32f5bc2a08056b615111df00` | Baseline stabil, profil USB PID `0x8104`; terverifikasi perangkat menurut pengguna. |
 | `feature/dsp-smoothing` | `9240558f211a155c56daa7fc0d1ed9b4d0aabc27` | Konfigurasi DSP race-safe dan timing/load telemetry; terbuild, belum dites perangkat; belum berisi smoothing. |
 | `feature/windows-app` | `21277b7c8183fb35ae17b740342b52c15435132e` | App WPF/MVVM dengan CDC, koneksi dan kontrol dasar; terbuild, belum dites perangkat. |
-| `exp/uac2-96k` | `fc2a13ce1b3e261290109f6fadea32c5ac0474ee` | Eksperimen 88.2/96 kHz, PID `0x8200`; ditunda, jangan dipakai untuk stabil/app. |
+| `exp/uac2-96k` | `fc2a13ce1b3e261290109f6fadea32c5ac0474ee` | Eksperimen 88.2 kHz (44.1/48/88.2), PID `0x8200`; target produk 96 kHz ditunda dan belum diimplementasikan. Jangan dipakai untuk stabil/app. |
 | `baseline/uac2-pcm24-packed-44k-48k-pid8104` | `668428cfac703bba95e021dc9607c1e8cba017c5` | Tag baseline lama. Jangan dipindahkan/dihapus. |
 | `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2` | `31f96764e9cf75ef32f5bc2a08056b615111df00` | Baseline baru, sama dengan `main` pada verifikasi ini. |
 
@@ -62,7 +62,7 @@ Profil USB dan hasil yang diketahui; riwayat detail ada di [PROGRESS.md](./PROGR
 | `0x8102` | PCM16, rate 44.1/48 kHz. | Build/flash pernah diverifikasi; pengguna mengatakan sudah menguji tetapi hasil spesifik tidak tersedia. Angka OLED Android sekitar −15 dB berasal dari profil historis ini. |
 | `0x8103` | PCM24 dalam slot 4-byte, endpoint maksimum 392 byte. | Pengguna melaporkan Windows tidak mendeteksi DAC dan Android tetap memakai speaker ponsel. Batas FIFO adalah hipotesis penyebab, belum terbukti. |
 | `0x8104` | Packed PCM24 3-byte, 44.1/48 kHz, adaptive OUT tanpa feedback, CDC aktif. | `main` stabil. Pengguna mengonfirmasi Windows shared/exclusive, Android, dan pergantian 44.1/48 kHz. Mornye shared 48 kHz dilaporkan tanpa “taser” sejak sehari sebelum 2026-12-06; Spotify 22+ menit sebelumnya juga dilaporkan bersih. |
-| `0x8200` | Eksperimen 88.2/96 kHz di `exp/uac2-96k`. | Ditunda; belum ada hasil hardware cukup untuk menyatakan dukungan. Jangan flash untuk app Windows atau penggunaan harian. |
+| `0x8200` | Eksperimen 88.2 kHz (44.1/48/88.2) di `exp/uac2-96k`. | Target produk 96 kHz ditunda dan belum diimplementasikan; belum ada hasil hardware cukup untuk menyatakan dukungan 88.2 kHz. Jangan flash untuk app Windows atau penggunaan harian. |
 
 ## e. Build, flash, monitor, dan pemulihan baseline
 
@@ -147,7 +147,7 @@ Status terakhir 2026-12-06. Profil stabil merujuk `main` @ `31f9676`, kecuali di
 | Clock drift sekitar 25 ppm | Temuan lama yang diminta tetap dicatat; kondisi pengukuran dan log rinci perlu konfirmasi/pengulangan. |
 | I2S cushion mendekati 0 | Temuan/risiko lama; harus diukur ulang pada profil stabil dan dibandingkan dengan `rx_delta` serta underrun/audio. |
 | Batas FIFO USB ESP32-S3 | Endpoint 392 B dilaporkan gagal, 294 B pada profil stabil berfungsi. Hitungan FIFO mendukung hipotesis kapasitas, tetapi tanpa runtime DWC2 evidence penyebab belum terbukti. Jangan ubah ukuran paket/FIFO tanpa persetujuan. |
-| `sof` dan `iso_incomplete` status line | Belum berfungsi sebagai pengukuran yang dapat diandalkan menurut temuan pengguna; sumber/driver tidak menyediakan counter aman untuk `iso_incomplete`. |
+| `sof` dan `iso_incomplete` status line | Counter `sof` ada di kode (`main/main.c`: `sof_total`, `sof_interval`) dan dicetak di status line. Menurut laporan pengguna, nilai `sof` di status line belum dapat dipercaya; penyebabnya belum didiagnosis. `iso_incomplete` dicetak `na`. |
 | Underrun recovery | Belum ada recovery ramp-to-silence lalu re-prefill yang tervalidasi. |
 | Volume Android | Pengguna melaporkan sekitar −8 dB di maksimum pada PID `0x8104`; angka sekitar −15 dB berasal dari PID `0x8102`. Penyebab belum diketahui; jangan menyamakan perbedaan indikasi dengan kegagalan output. |
 | NVS preset save | `save_preset` melakukan `nvs_set_blob` + `nvs_commit`; kemungkinan klik/drop saat playback belum diuji. |

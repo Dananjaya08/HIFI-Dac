@@ -9,7 +9,7 @@ Status di bawah merujuk HEAD cabang berikut: `main` `31f96764e9cf75ef32f5bc2a080
 | `main` (`31f9676`) | Stabil: UAC2 stereo packed PCM24 dalam subslot 3-byte, 44.1/48 kHz, adaptive OUT tanpa feedback, CDC aktif, PID `0x8104`. Pengguna melaporkan playback Windows shared/exclusive dan Android, termasuk perpindahan 44.1/48 kHz. |
 | `feature/dsp-smoothing` (`9240558`) | Perubahan race-safe konfigurasi DSP, cycle timing, dan metrik beban sudah terbuild; **belum dites perangkat**. Belum ada smoothing gain atau PEQ. |
 | `feature/windows-app` (`21277b7`) | Lapisan CDC/serial dan WPF untuk koneksi, state, 15 band, preamp, dan stage sudah terbuild; **belum dites perangkat**. Grafik respons frekuensi dan UI preset belum dikerjakan. |
-| `exp/uac2-96k` (`fc2a13c`) | Eksperimen 88.2/96 kHz PID `0x8200`, ditunda; jangan flash untuk penggunaan stabil atau app Windows. |
+| `exp/uac2-96k` (`fc2a13c`) | Eksperimen 88.2 kHz (44.1/48/88.2), PID `0x8200`; target produk 96 kHz ditunda dan belum diimplementasikan. Jangan flash untuk penggunaan stabil atau app Windows. |
 
 **Laporan tes pengguna untuk `main`** (`31f9676`, tag `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2`): Windows shared/exclusive dan Android berfungsi menurut pengguna. Tes pemutar Mornye shared 48 kHz dilaporkan tidak mengalami “taser” sejak sehari sebelum 2026-12-06; sesi Spotify 22+ menit sebelumnya juga dilaporkan bersih. Ini laporan pengguna, bukan pengukuran independen. Hasil perangkat untuk `feature/dsp-smoothing` dan `feature/windows-app` belum tersedia.
 
@@ -50,7 +50,7 @@ Status di bawah merujuk HEAD cabang berikut: `main` `31f96764e9cf75ef32f5bc2a080
 
 - The ESP32-S3 DWC2 FIFO is configured as 1,024 bytes (256 words). Under the DCD RX formula plus the three active IN FIFO allocations, the 392-byte stage-2 packet would require 260 words; packed PCM24's 294-byte packet calculates to 212 words. Stage 2 failed at 392 bytes and the 294-byte stable profile now works, strongly supporting FIFO capacity as the explanation, but it is not proven without TinyUSB runtime logs.
 - TinyUSB 0.20.0 and 0.21.0 still use the older FIFO sizing formula; the more space-efficient formula is present on master. This does not by itself establish that master resolves the observed behavior.
-- At 88.2/96 kHz with packed PCM24, the endpoint maximum is estimated at 540/582 bytes; the same calculation gives about 334/356 total words, likely beyond the 256-word FIFO. This is a stage-3 risk hypothesis only. Potential future investigations: newer TinyUSB, removing CDC, or limiting rates. Do not implement stage 3 in this change.
+- For packed PCM24, the endpoint maximum is estimated at 540 bytes at 88.2 kHz and 582 bytes at 96 kHz; the same calculation gives about 334/356 total words, likely beyond the 256-word FIFO. The 88.2 kHz rate is in the experiment branch; 96 kHz is a deferred product target and is not implemented. This is a stage-3 risk hypothesis only. Potential future investigations: newer TinyUSB, removing CDC, or limiting rates. Do not implement stage 3 in this change.
 
 ### Known Issue (Low Priority; Undiagnosed)
 
@@ -62,7 +62,7 @@ Status di bawah merujuk HEAD cabang berikut: `main` `31f96764e9cf75ef32f5bc2a080
 
 These are product targets. The current stable profile is packed PCM24 44.1/48 kHz on `main` @ `31f9676`; 16-bit/48 kHz refers to earlier diagnostic profiles in the history below.
 
-1. **USB audio range:** support at least 16-bit/44.1 kHz and up to 24-bit/96 kHz. Planned common rates are 44.1, 48, 88.2, and 96 kHz; verify every advertised format on target hosts.
+1. **USB audio range (deferred product target, not implemented):** support at least 16-bit/44.1 kHz and up to 24-bit/96 kHz. Planned common product rates are 44.1, 48, 88.2, and 96 kHz; the current experiment branch only advertises 44.1, 48, and 88.2 kHz. Verify every advertised format on target hosts.
 2. **15-band PEQ:** the original 2026-11-29 product goal specified four controls per band (filter type, frequency, Q, and gain) and no separate enable control without revisiting the requirement. A later explicit Windows app requirement requested a per-band enable control; `feature/windows-app` @ `21277b7` includes it. Treat the later app-specific request as the current UI scope, not as evidence that the earlier product note never existed.
 3. **Easy app control:** provide a straightforward companion app for adjusting the PEQ and DSP settings.
 4. **Mini OLED UX:** improve the current small OLED interface later; it is not ahead of audio compatibility or app control.

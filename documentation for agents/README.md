@@ -9,7 +9,7 @@ Terakhir diverifikasi **2026-12-06**. Branch stabil `main` berada di `31f96764e9
 | `main` | `31f9676` | Stabil, terverifikasi perangkat | Flash untuk penggunaan normal; PID `0x8104`. |
 | `feature/dsp-smoothing` | `9240558` | Perubahan metrik DSP terbuild, belum dites perangkat | Untuk tes DSP saja; firmware berbasis profil `0x8104`. |
 | `feature/windows-app` | `21277b7` | App terbuild, belum dites perangkat | Tidak mengubah firmware; app mengharapkan CDC pada `0x8104`. |
-| `exp/uac2-96k` | `fc2a13c` | Eksperimen 88.2/96 kHz ditunda | Jangan flash untuk app atau pemakaian harian; PID `0x8200`. |
+| `exp/uac2-96k` | `fc2a13c` | Eksperimen 88.2 kHz (44.1/48/88.2); target produk 96 kHz ditunda dan belum diimplementasikan | Jangan flash untuk app atau pemakaian harian; PID `0x8200`. |
 
 Tag baseline lama `baseline/uac2-pcm24-packed-44k-48k-pid8104` menunjuk `668428cfac703bba95e021dc9607c1e8cba017c5`. Tag baru `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2` menunjuk `31f96764e9cf75ef32f5bc2a08056b615111df00`; jangan memindahkan atau menghapus tag lama.
 

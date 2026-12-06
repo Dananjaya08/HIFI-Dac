@@ -47,7 +47,7 @@ Status terbaru diverifikasi 2026-12-06; klaim tentang firmware stabil di bagian 
 
 ## User-Confirmed Product Requirements
 
-- Product audio range: minimum stereo 16-bit/44.1 kHz and maximum 24-bit/96 kHz. Planned common rates are 44.1, 48, 88.2, and 96 kHz; validate each advertised mode with target hosts.
+- Deferred, unimplemented product target: minimum stereo 16-bit/44.1 kHz and maximum 24-bit/96 kHz. Planned common product rates are 44.1, 48, 88.2, and 96 kHz; the current experiment branch only advertises 44.1, 48, and 88.2 kHz. Validate each advertised mode with target hosts.
 - The 15-band PEQ exposes exactly four user-adjustable parameters per band: filter type, frequency, Q, and gain. Do not expose a fifth per-band enable control without revisiting the requirement.
 - Provide an easy-to-use companion app for PEQ and DSP control.
 - Improve the mini OLED UI/UX later, after the audio path and app controls.
@@ -89,7 +89,7 @@ Status terbaru diverifikasi 2026-12-06; klaim tentang firmware stabil di bagian 
 - For the composite profile, TX allocations are EP0 64-byte control (16 words), CDC notification 8 bytes (2 words), and CDC bulk IN 64 bytes (16 words), totaling 34 words. CDC bulk OUT joins the shared RX FIFO; the audio packet sizes considered below are larger.
 - Estimated RX and aggregate RX+TX requirements: 196-byte OUT -> 128 + 34 = 162 words; 392-byte OUT -> 226 + 34 = 260 words; 294-byte OUT -> the DCD rounds 294 up to 296 for FIFO calculation, giving 178 + 34 = 212 words. The 392-byte profile failed per user report, while the 294-byte stable profile works; this strongly supports FIFO capacity as an explanation, but it is not proven without TinyUSB runtime logs.
 - TinyUSB releases 0.20.0 and 0.21.0 still use the older FIFO sizing formula; the more space-efficient formula is present on master. This observation alone does not prove that master resolves the issue.
-- For a future packed-24-bit stage 3, 88.2/96 kHz would imply approximately 540/582-byte endpoint maxima and 334/356 aggregate words by this formula, likely beyond 256 words. This remains a hypothesis; options to investigate later include a newer TinyUSB, removing CDC, or limiting sample rates. Do not treat these as selected fixes.
+- For packed PCM24, the estimated endpoint maxima at 88.2 kHz and 96 kHz are approximately 540 and 582 bytes, implying 334 and 356 aggregate words by this formula, likely beyond 256 words. The 88.2 kHz rate is in the experiment branch; 96 kHz is a deferred, unimplemented product target. This remains a hypothesis; options to investigate later include a newer TinyUSB, removing CDC, or limiting sample rates. Do not treat these as selected fixes.
 
 ## Reference Repository Findings
 
