@@ -1,115 +1,104 @@
-# ESP32-S3 High-Performance USB DAC + DSP
+# ESP32-S3 USB DAC — Panduan Proyek dan Agen
 
-## 1. Project Overview
-Firmware dan companion app untuk **ESP32-S3 (N16R8)** sebagai **USB DAC + Real-Time Audio DSP** standalone menggunakan **ESP-IDF v6.1**.
+## Status dan sumber kebenaran
 
-### Target Specifications
-- **Candidate diagnostic profile**: UAC 2.0 Stereo **packed 24-bit / 44.1 dan 48 kHz**, adaptive OUT endpoint tanpa feedback, PID `0x8104`; playback pada host masih menunggu tes pengguna.
-- **Remaining product audio range (deferred)**: UAC 2.0 stereo sampai **24-bit / 96 kHz**; 88.2/96 kHz rates, termasuk 24-bit pada rate tersebut, belum diimplementasikan. Profil packed-24 44.1/48 kHz masih menunggu validasi host.
-- **DAC Output**: **PCM5102A** via I2S (`BCK=GPIO12`, `WS=GPIO13`, `DO=GPIO14`)
-- **DSP Engine (Core 1)**:
-  - **15-Band Parametric EQ (PEQ)** per kanal; empat kontrol pengguna per band: filter, frequency, Q, dan gain (menggunakan `esp-dsp` Xtensa S3 PIE SIMD `dsps_biquad_f32_aes3`)
-  - **Soundstage Enhancing DSP**: Mid/Side Stereo Width + Bauer/Natural Headphone Crossfeed
-  - **USB volume/mute**: master dan kanal L/R diterapkan sebagai gain efektif per kanal
-  - **Preamp & Soft Limiter** untuk mencegah digital clipping
-- **Flash Presets**: 8–10 preset EQ & Soundstage disimpan di **NVS Flash**
-- **Hardware UI**: **OLED I2C 128×64** (`SSD1306` / `SSD1315`) + **4 Tombol** (UP, DOWN, OK/MENU, BACK/PRESET)
-- **USB Control**: **USB Composite (UAC 2.0 + CDC-ACM)** melalui 1 kabel USB OTG untuk aplikasi **Desktop** & **Android**
+Terakhir diverifikasi **2026-12-06**. Branch stabil `main` berada di `31f96764e9cf75ef32f5bc2a08056b615111df00` (tag `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2`). Hasil user-confirmed untuk profil ini: Windows shared/exclusive, Android, dan perpindahan 44.1/48 kHz. Tes terbaru Mornye dan Spotify dicatat sebagai laporan pengguna, bukan pengukuran independen.
 
-### Product Priorities
-1. **Audio foundation**: preserve the 16/44.1 minimum through 24/96 maximum target and verify reliable class-compliant playback, including Windows shared mode.
-2. **Easy app control**: expose the 15 PEQ bands and DSP settings in a straightforward companion app.
-3. **Mini OLED UX**: improve the existing small-display UI later, after audio and app controls.
-4. **Gaming mode (lowest priority)**: control the PCM5102A `FLT` input between GND and 3.3 V. GPIO assignment and board-level electrical behavior must be verified before implementation.
-
-### Documentation
-- [Architecture](./ARCHITECTURE.md): firmware and signal-path design.
-- [Progress](./PROGRESS.md): chronological experiments and current validation status.
-- [Knowledge](./KNOWLEDGE.md): durable technical findings, decisions, and product requirements.
-- [CDC protocol](./PROTOCOL.md): JSON commands and effective volume/mute state semantics.
-
----
-
-## 2. Hardware Pinout (ESP32-S3 N16R8)
-
-> **Pin Terlarang (Jangan Digunakan):**
-> - `GPIO 19, 20`: Native USB OTG (D-, D+)
-> - `GPIO 26–32`: SPI Flash
-> - `GPIO 35, 36, 37`: Octal PSRAM
-> - `GPIO 0, 3, 45, 46`: Strapping pins
-
-| Modul | Pin Modul | ESP32-S3 GPIO | Keterangan |
+| Branch | HEAD | Status | Gunakan/flash |
 |---|---|---|---|
-| **PCM5102A** | `BCK` | **GPIO 12** | I2S Bit Clock |
-| | `LCK` (WS) | **GPIO 13** | I2S Word Select |
-| | `DIN` | **GPIO 14** | I2S Data Out |
-| | `SCK`, `FMT` | **GND** | Internal PLL clock, I2S standard format |
-| | `XMT` | **3.3V** | Unmute |
-| **OLED I2C** | `SDA` | **GPIO 8** | I2C Data (400 kHz, addr `0x3C`) |
-| (`SSD1306/1315`) | `SCL` | **GPIO 9** | I2S/I2C Clock |
-| | `VCC` / `GND` | **3.3V / GND** | Power OLED |
-| **4 Tombol** | `KEY_UP` | **GPIO 4** | Active-LOW (internal pull-up) |
-| | `KEY_DOWN` | **GPIO 5** | Active-LOW (internal pull-up) |
-| | `KEY_OK` | **GPIO 6** | Active-LOW (Menu / Select) |
-| | `KEY_BACK` | **GPIO 7** | Active-LOW (Back / Preset) |
-| **USB DAC & Ctrl** | Native OTG | **GPIO 19 (D-), 20 (D+)** | Koneksi ke PC / Android |
-| **Console / Flash** | UART0 CH343 | **GPIO 43 / 44** | Serial debug & flashing |
+| `main` | `31f9676` | Stabil, terverifikasi perangkat | Flash untuk penggunaan normal; PID `0x8104`. |
+| `feature/dsp-smoothing` | `9240558` | Perubahan metrik DSP terbuild, belum dites perangkat | Untuk tes DSP saja; firmware berbasis profil `0x8104`. |
+| `feature/windows-app` | `21277b7` | App terbuild, belum dites perangkat | Tidak mengubah firmware; app mengharapkan CDC pada `0x8104`. |
+| `exp/uac2-96k` | `fc2a13c` | Eksperimen 88.2/96 kHz ditunda | Jangan flash untuk app atau pemakaian harian; PID `0x8200`. |
 
----
+Tag baseline lama `baseline/uac2-pcm24-packed-44k-48k-pid8104` menunjuk `668428cfac703bba95e021dc9607c1e8cba017c5`. Tag baru `baseline/uac2-pcm24-packed-44k-48k-pid8104-v2` menunjuk `31f96764e9cf75ef32f5bc2a08056b615111df00`; jangan memindahkan atau menghapus tag lama.
 
-## 3. Build & Flash (ESP-IDF v6.1)
+## Indeks dokumen
+
+| Dokumen | Isi |
+|---|---|
+| [HANDOVER.md](./HANDOVER.md) | Panduan serah-terima lengkap: branch, hardware, build/flash, status fitur, risiko, dan tes tertunda. |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Arsitektur firmware/DSP, konkurensi, telemetri, dan app Windows. |
+| [PROTOCOL.md](./PROTOCOL.md) | Seluruh perintah CDC JSON, framing, respons, rentang input dan batas API. |
+| [PROGRESS.md](./PROGRESS.md) | Snapshot status terbaru dan riwayat eksperimen/tes. |
+| [KNOWLEDGE.md](./KNOWLEDGE.md) | Temuan hardware/host, keputusan teknis dan batas bukti. |
+| [README root](../README.md) | Ringkasan status, branch aktif dan quick start. |
+
+## Pinout ESP32-S3 N16R8
+
+| Bagian | GPIO / koneksi | Catatan |
+|---|---|---|
+| PCM5102A BCK / WS(LCK) / DIN | 12 / 13 / 14 | Output I2S; slot I2S stereo 32-bit. |
+| PCM5102A SCK, FMT, XMT | GND, GND, 3.3 V | Sesuai sambungan yang didokumentasikan untuk modul ini. |
+| OLED SDA / SCL | 8 / 9 | I2C 400 kHz, alamat `0x3C`. |
+| Tombol UP/DOWN/OK/BACK | 4 / 5 / 6 / 7 | Active-low, pull-up internal. |
+| Native USB OTG D-/D+ | 19 / 20 | UAC2 + CDC; kabel USB ke PC/Android. |
+| UART0 CH343 TX/RX | 43 / 44 | Log dan flashing, bukan port CDC aplikasi. |
+
+Jangan gunakan GPIO 19/20 untuk periferal lain, GPIO 26–32 (flash), GPIO 35–37 (octal PSRAM), atau strapping GPIO 0/3/45/46.
+
+## Build, flash, dan monitor firmware
+
+Gunakan ESP-IDF **v6.1** dan profile PowerShell instalasi lokal:
 
 ```powershell
-# 1. Aktifkan environment ESP-IDF v6.1
 . C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1
-
-# 2. Masuk ke direktori project
-Set-Location "e:\vibe code\esp32 high performance dac"
-
-# 3. Build
+Set-Location "E:\vibe code\esp32 high performance dac"
 idf.py build
-
-# 4. Flash ke port UART (misal COM5)
-idf.py -p COM5 flash monitor
+idf.py -p COM5 flash
+idf.py -p COM5 monitor
 ```
 
-Sebelum flash ulang, tutup serial monitor atau terminal lain yang sedang memakai COM tersebut. Untuk menghindari port tetap terkunci, build/flash dan monitor dapat dijalankan sebagai langkah terpisah.
+Tutup monitor/terminal yang sedang memakai COM sebelum flash. **COM CH343/UART0 115200** membawa log dan esptool. **CDC-ACM** adalah interface USB native composite dengan Virtual COM terpisah untuk perintah JSON; baud virtual tidak menentukan framing atau throughput USB.
 
-### Build Diagnostik UAC2-Only
+Pilihan firmware:
 
-Untuk menguji apakah interface CDC pada USB composite mengganggu startup audio host, build profil terpisah tanpa CDC. Profil ini tetap menggunakan UAC2; AudioControl wajib tetap ada. Log serial tetap tersedia lewat UART0/CH343. Perintah ini memakai build directory dan `sdkconfig` terpisah, sehingga konfigurasi normal tidak berubah:
+- Pemakaian harian dan tes kompatibilitas host: checkout `main` / `31f9676`, PID `0x8104`.
+- Eksperimen DSP: `feature/dsp-smoothing` / `9240558`, masih belum dites perangkat.
+- Tes app: jalankan app `feature/windows-app` dengan firmware `main` PID `0x8104`; jangan flash source app.
+- `exp/uac2-96k` PID `0x8200` hanya eksperimen ditunda; jangan gunakan untuk app.
+
+Build diagnostik UAC2 tanpa CDC memakai konfigurasi/build terpisah:
 
 ```powershell
 idf.py -B build-uac-only -D "SDKCONFIG=sdkconfig.uac-only" -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.uac-only.defaults" build
 ```
 
-Jangan flash profil diagnostik sebagai baseline. Jika diuji pada perangkat, aplikasi kontrol CDC tidak tersedia pada koneksi Native USB; setelah tes, kembali ke build normal dan verifikasi Android, Windows shared/exclusive, serta kontrol volume Windows.
+Profil ini tidak menyediakan CDC control pada USB native dan bukan baseline pemakaian. Setiap build IDF dapat menambahkan blok komentar otomatis pada `sdkconfig`; pulihkan hanya perubahan build-generated sebelum commit dengan `git checkout -- sdkconfig` dan pastikan `git diff -- sdkconfig` kosong. Jangan membuang perubahan pengguna yang bukan hasil build.
 
-## Aturan Perubahan dan Pemulihan dengan Git
+## App Windows
 
-- `main` adalah cabang stabil: pertahankan profil UAC2 packed 24-bit 44.1/48 kHz, PID `0x8104`; pekerjaan DSP, companion app, dan UI/UX OLED tetap dilakukan di sini.
-- Eksperimen 88.2/96 kHz hanya dilakukan di `exp/uac2-96k`. Sinkronkan perubahan stabil dari `main` ke cabang eksperimen secara berkala setelah memastikan worktree bersih.
-- Merge dari `exp/uac2-96k` ke `main` hanya setelah semua kriteria uji eksperimen terdokumentasi dan lulus, regresi profil stabil tidak ditemukan, serta perubahan ditinjau.
-- Sebelum mengubah firmware, periksa `git status`, diff, dan riwayat commit untuk memahami perubahan lokal serta menemukan versi stabil terakhir.
-- Buat checkpoint Git yang dapat dipulihkan sebelum perubahan berisiko, terutama perubahan USB descriptor, TinyUSB, task/audio pipeline, atau perubahan yang akan di-flash ke perangkat.
-- Jika perubahan menyebabkan regresi dan perlu rollback, gunakan Git untuk memulihkan hanya file terkait dari commit stabil yang telah diverifikasi. Jangan menulis ulang atau merekonstruksi kode versi lama secara manual.
-- Jangan menghapus perubahan lokal pengguna atau memakai operasi destruktif seperti `git reset --hard`. Pertahankan perubahan yang tidak terkait dan periksa diff setelah pemulihan.
-- Jika folder proyek belum menjadi repository Git atau tidak memiliki commit/checkpoint yang sesuai, jangan melakukan rollback dengan menulis ulang kode. Berhenti dan minta persetujuan pengguna untuk menyiapkan baseline Git atau menentukan langkah pemulihan lain.
-- Setelah pemulihan, build terlebih dahulu. Flash hanya setelah build berhasil, kemudian verifikasi log boot dan perilaku perangkat; jangan menyatakan perangkat pulih hanya berdasarkan keberhasilan build/flash.
+App terpisah di [`../windows-app/`](../windows-app/), WPF/MVVM, .NET 8, `CommunityToolkit.Mvvm`, `System.IO.Ports`, dan WMI. Build/test:
 
-### USB Endpoints Allocation
-The table below describes the default composite profile. The `USB_DAC_UAC_ONLY` diagnostic profile advertises only audio endpoint `0x01`.
+```powershell
+dotnet build .\windows-app\HifiDac.sln -c Release
+dotnet test .\windows-app\HifiDac.sln -c Release
+dotnet run --project .\windows-app\HifiDac.App\HifiDac.App.csproj
+```
 
-| Endpoint | Tipe | Fungsi |
-|---|---|---|
-| `0x01` (OUT) | Isochronous | UAC 2.0 Audio Data (current test profile: 16-bit / 48 kHz, adaptive) |
-| `0x81` (IN) | — | Tidak dipakai pada profil tes adaptive saat ini |
-| `0x82` (IN) | Interrupt | CDC-ACM Notification |
-| `0x03` (OUT) | Bulk | CDC-ACM Control RX (JSON commands) |
-| `0x83` (IN) | Bulk | CDC-ACM Control TX (JSON responses) |
+Output framework-dependent: `windows-app\HifiDac.App\bin\Release\net8.0-windows\HifiDac.App.exe`; diperlukan .NET 8 Desktop Runtime. Pada `feature/windows-app` (`21277b7`) tersedia koneksi/state, editor band 15, preamp dan stage; grafik serta UI preset belum dikerjakan. 17 tes unit lulus pada build terakhir yang tercatat, tetapi app belum dites pada perangkat.
 
-### Windows UAC2 Driver Status
+## Aturan kerja Git/agen
 
-The DAC is recognized with Microsoft's inbox USB Audio 2.0 class driver (`usbaudio2.sys`); Device Manager showed Microsoft as provider and signer. No vendor driver installation is needed. Windows still loads this built-in driver, so “driver-free” means plug-and-play without a manually installed vendor driver.
+- Sebelum pindah branch, periksa `git status --short`; tracked worktree harus bersih. Jangan stash atau membuang perubahan yang bukan milik tugas.
+- `main` hanya memuat firmware yang stabil dan sudah divalidasi; semua eksperimen di branch khusus.
+- Untuk tugas besar, baca dokumentasi dan source dahulu (Langkah 0), ringkas temuan/ketidakpastian, dan tunggu persetujuan bila diminta.
+- Satu commit untuk satu perubahan kecil yang dapat dibangun/diperiksa sendiri; berhenti dan laporkan sesuai batas yang diminta.
+- Stage file dengan path eksplisit. Jangan gunakan `git add -A`, `git add .`, `--force`, `git push --all`, atau `git push --tags`.
+- Jangan commit `sdkconfig` yang berubah hanya akibat build. Jangan mengubah descriptor, PID, ukuran paket/FIFO, timing I2S atau format JSON CDC tanpa persetujuan eksplisit.
+- Setelah build/flash, pisahkan fakta build dari hasil perangkat. Build sukses bukan bukti firmware berjalan; tulis hasil hardware hanya jika ada log/capture atau laporan pengguna.
+- Jangan publish USBPcap captures berisi payload audio.
 
-Windows WASAPI exclusive playback and Android system-mixer playback are verified. The user confirms Windows shared-mode audio and endpoint volume control work with PID `0x8101` and the per-channel gain fix. No post-change USBPcap evidence is available; see [PROGRESS.md](./PROGRESS.md) for the test history.
+## USB endpoint composite stabil
+
+Endpoint di bawah berlaku untuk default UAC2+CDC pada `main`:
+
+| Endpoint | Fungsi |
+|---|---|
+| `0x01 OUT` | UAC2 adaptive isochronous packed PCM24 stereo |
+| `0x82 IN` | CDC notification interrupt |
+| `0x03 OUT` | CDC bulk request JSON |
+| `0x83 IN` | CDC bulk response JSON |
+| `0x81 IN` | Tidak dipakai oleh profile adaptive ini |
+
+Endpoint max audio 294 byte dan software USB OUT FIFO 32 paket (9,408 byte). Hitungan FIFO hardware dan bukti historis ada di [KNOWLEDGE.md](./KNOWLEDGE.md) / [PROGRESS.md](./PROGRESS.md); jangan simpulkan akar kegagalan 392 byte hanya dari hitungan.
